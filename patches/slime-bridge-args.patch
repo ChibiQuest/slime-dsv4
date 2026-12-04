@@ -1,0 +1,18 @@
+--- a/slime/backends/megatron_utils/mindspeed_bridge.py
++++ b/slime/backends/megatron_utils/mindspeed_bridge.py
+@@ -36,6 +36,15 @@
+     from slime_plugins.models.mindspeed_bridge import ADAPTERS
+ 
+     adapter = get_bridge_adapter(args)
++    # Bridge 0.5 publishes its feature namespace to Megatron on first use.
++    # Share the parsed Slime namespace so DDP and optimizer flags stay available.
++    from mindspeed_bridge.runtime.adaptor_guard import mindspeed_patch_import_guard
++
++    with mindspeed_patch_import_guard():
++        from mindspeed_bridge.features.adaptor import FeatureAdaptor
++
++        if FeatureAdaptor.get_bridge_args() is not args:
++            FeatureAdaptor.apply(args, reapply=True)
+     bridge = AutoBridge.from_hf_pretrained(checkpoint_path, trust_remote_code=True)
+     config = bridge.hf_pretrained.config
+     if adapter is None or ADAPTERS.get(config.model_type) is not adapter or not adapter.matches(config):

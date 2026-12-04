@@ -1,0 +1,5 @@
+/inputs/
+/offline-bundle/
+*.tar
+*.tar.gz
+*.whl
