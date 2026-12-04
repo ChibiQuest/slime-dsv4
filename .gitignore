@@ -3,3 +3,10 @@
 *.tar
 *.tar.gz
 *.whl
+/artifacts/
+/baseline/
+*.tgz
+*.zip
+*.pem
+*.crt
+__pycache__/
