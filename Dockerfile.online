@@ -1,9 +1,10 @@
-ARG CANN_BASE=quay.io/ascend/cann:9.1.0-950-ubuntu22.04-py3.12@sha256:0e5eaed7ebfae929b377c8f16acda3114bef58fd27ba6f7a3d2ef9c7089aa230
+ARG CANN_BASE=quay.io/ascend/cann:9.2.0-950-ubuntu22.04-py3.12@sha256:5c7a84895b65f89030b0b13c80ca9e1436b7f4ba6da8312dc9c9f6c535fa4070
 FROM ${CANN_BASE} AS foundation
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /workspace
 COPY online/trust/ /opt/slime-a5-build/trust/
 RUN find /opt/slime-a5-build/trust -maxdepth 1 -name '*.crt' -exec cp '{}' /usr/local/share/ca-certificates/ ';' && update-ca-certificates
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 RUN test "$(uname -m)" = aarch64 && python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)' && \
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build libnuma-dev libgl1 libglib2.0-0 git curl unzip xz-utils \
@@ -14,8 +15,8 @@ ENV PIP_CONSTRAINT=/opt/slime-a5-build/constraints.txt
 # Match the historical archive's version before any Megatron metadata is generated.
 ENV NO_VCS_VERSION=1
 RUN python3 -m pip install --upgrade pip 'setuptools==80.10.2' 'wheel==0.45.1' packaging && \
-    python3 -m pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu && \
-    python3 -m pip install torch-npu==2.10.0.post6 pybind11==3.0.3
+    python3 -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cpu && \
+    python3 -m pip install 'https://files.pythonhosted.org/packages/90/59/6ec980395aaac2b6000a73241c497c4c856b5a71bd3de8f3a36a4bd6be98/torch_npu-2.13.0-cp312-cp312-manylinux_2_28_aarch64.whl#sha256=ebb895735bf3c347e8c971c3f9083bb5ec032a1b139876ce019f03ee408d81fa' pybind11==3.0.3
 
 # No cp312 ARM64 straw-queue 0.1.3 wheel is published. Compile the PyPI release.
 RUN set -eu; cd /tmp; rust=rust-1.89.0-aarch64-unknown-linux-gnu; \
@@ -29,19 +30,20 @@ COPY online/sources.sh online/download.sh /opt/slime-a5-build/
 RUN bash /opt/slime-a5-build/sources.sh
 RUN bash /opt/slime-a5-build/download.sh /opt/slime-a5-build/downloads
 
-RUN cd /workspace/sglang/python && cp pyproject_npu.toml pyproject.toml && \
-    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG=0.5.21 python3 -m pip install -e '.[all_npu]'
-RUN set -e; mkdir /tmp/opp950; cd /tmp/opp950; \
-    for f in /opt/slime-a5-build/downloads/*2026.9.0.post11*.zip; do unzip -oq "$f"; done; \
-    source /usr/local/Ascend/cann-9.1.0/set_env.sh; chmod +x ./*.run; \
-    ./CANN-custom_ops-none-linux.aarch64.run --install-path=/usr/local/Ascend/cann-9.1.0/opp; \
-    ./cann-ops-transformer-custom_linux-aarch64.run --install-path=/usr/local/Ascend/cann-9.1.0/opp; \
-    python3 -m pip install custom_ops-*.whl sgl_kernel_npu-*.whl attentions-*.whl deep_ep-*.whl torch_memory_saver-*.whl; \
+RUN cd /workspace/sglang-main/python && cp pyproject_npu.toml pyproject.toml && \
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG=0.dev0+g303484f3da57 python3 -m pip install -e '.[all_npu]'
+RUN set -eu; mkdir -p /opt/main-installer/kernel; \
+    python3 -m zipfile -e /opt/slime-a5-build/downloads/sgl-kernel-npu-2026.11.0.post18*.zip /opt/main-installer/kernel; \
+    python3 -m pip install --no-deps /opt/main-installer/kernel/*.whl; \
     cd "$(python3 -c 'import sysconfig;print(sysconfig.get_path("purelib"))')"; ln -sf deep_ep/deep_ep_cpp*.so .; \
-    python3 -m pip install memfabric-hybrid==1.2.1 memcache-hybrid==1.2.1 memfabric-zbal==1.2.21004.post1 sglang-router==0.3.2; \
-    rm -rf /tmp/opp950
+    install -Dm755 /usr/local/Ascend/cann-9.2.0/aarch64-linux/lib64/libmmpa.so /usr/lib/aarch64-linux-gnu/libmmpa.so; ldconfig
+RUN python3 -m pip install memfabric-hybrid==1.5.0.dev20261127 \
+      --extra-index-url https://ascend.devcloud.huaweicloud.com/pypi/simple/ && \
+    source /usr/local/Ascend/ascend-toolkit/set_env.sh && \
+    TORCH_DEVICE_BACKEND_AUTOLOAD=0 mfcli kernel install --soc-version A5 && \
+    python3 -m pip install sglang-router==0.3.2
 RUN python3 -m pip install /opt/slime-a5-build/downloads/triton_ascend-*.whl \
-      triton==3.5.0 numpy==1.26.4 scipy==1.13.1 ray==2.60.1 && \
+      triton==3.6.0 numpy==1.26.4 scipy==1.13.1 ray==2.60.1 && \
     source /usr/local/Ascend/ascend-toolkit/set_env.sh && cd /workspace/sgl-kernel-npu/contrib/torch_memory_saver/python && \
     python3 setup.py bdist_wheel && python3 -m pip install --force-reinstall --no-deps dist/torch_memory_saver*.whl
 RUN python3 -m pip install -e /workspace/Megatron-LM -e /workspace/mbridge -e /workspace/MegatronAdaptor && \
@@ -53,21 +55,17 @@ RUN cd /workspace/slime-ascend/slime && sed -i '/^sunabako>=0.1.2$/d' requiremen
     sed -i 's/manylinux1_x86_64/linux_aarch64/' setup.py && python3 -m pip install -e . && \
     python3 -m pip uninstall -y nvidia-resiliency-ext megatron-energon multi-storage-client && \
     python3 -m pip install psutil==6.0.0 PyYAML==6.0.1 && python3 -m pip install --no-deps pyarrow==25.0.1
-ENV SGLANG_NPU_FORWARD_NATIVE_GEMMA_RMS_NORM=1
+ENV SGLANG_NPU_FORWARD_NATIVE_GEMMA_RMS_NORM=0
 RUN printf '%s\n' \
     'source /usr/local/Ascend/ascend-toolkit/set_env.sh' \
-    'source /usr/local/Ascend/nnal/atb/set_env.sh' \
-    'source /usr/local/Ascend/cann-9.1.0/opp/vendors/customize/bin/set_env.bash' \
-    'source /usr/local/Ascend/cann-9.1.0/opp/vendors/custom_transformer/bin/set_env.bash' >> /root/.bashrc
+    'source /usr/local/Ascend/nnal/atb/set_env.sh' >> /root/.bashrc
 
 FROM foundation AS upstream
-RUN set -eu; mv /workspace/sglang-main /opt/sglang-main; mkdir -p /opt/main-installer/kernel /opt/grpo/scripts; \
+RUN set -eu; mv /workspace/sglang-main /opt/sglang-main; mkdir -p /opt/grpo/scripts; \
     cp -a /workspace/slime-ascend/slime /opt/grpo/slime; \
     cp /workspace/slime-ascend/scripts/run-qwen3.5-35b-a3b-npu.sh /opt/grpo/scripts/; \
     sed -i 's/^transformers==5.12.1$/transformers==5.19.0/' "$PIP_CONSTRAINT"; \
     python3 -m pip install --no-deps setuptools-scm==8.3.1 sgl-deepseek-recipe==0.2.2 timm==1.0.25 tokenizers==0.23.3 transformers==5.19.0 xgrammar==0.2.9; \
-    python3 -m zipfile -e /opt/slime-a5-build/downloads/sgl-kernel-npu-2026.11.0.post18*.zip /opt/main-installer/kernel; \
-    python3 -m pip install --no-index --no-deps --force-reinstall /opt/main-installer/kernel/*.whl; \
     cd /opt/sglang-main/python; cp pyproject_npu.toml pyproject.toml; \
     SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG=0.dev0+g303484f3da57 python3 -m pip install --no-build-isolation --no-deps -e .; \
     f=sglang/srt/utils/torch_memory_saver_adapter.py; test "$(grep -c 'def cuda_graph(self, \*\*kwargs)' "$f")" = 3; \

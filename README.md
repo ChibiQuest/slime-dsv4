@@ -2,11 +2,11 @@
 
 ## 从公共 CANN 镜像联网重建
 
-[`Dockerfile.online`](Dockerfile.online) 适用于可联网的 Linux arm64 Docker。它从 `quay.io/ascend/cann:9.1.0-950-ubuntu22.04-py3.12` 起步，构建时下载固定的 Git 提交、950 OPP、PyTorch/NPU、Triton、训练框架及其他依赖，在容器内重放 PR154 补丁。模型权重在运行时另行挂载。
+[`Dockerfile.online`](Dockerfile.online) 适用于可联网的 Linux arm64 Docker。它从 `quay.io/ascend/cann:9.2.0-950-ubuntu22.04-py3.12` 起步，构建时下载固定的 Git 提交、CANN 9.2.0 对应的 950 wheel、PyTorch/NPU、Triton、训练框架及其他依赖，在容器内重放 PR154 补丁。模型权重在运行时另行挂载。
 
 执行以下命令，构建脚本先校验所需输入，再拉取并核验 CANN 基础镜像：
 
-Quay 的 Linux arm64 manifest 为 `sha256:0e5eaed7ebfae929b377c8f16acda3114bef58fd27ba6f7a3d2ef9c7089aa230`，其 config 与 184 实际用过的 `33b55f16…` 相同。联网 Dockerfile 默认固定该 manifest。
+Quay 的 Linux arm64 manifest 为 `sha256:5c7a84895b65f89030b0b13c80ca9e1436b7f4ba6da8312dc9c9f6c535fa4070`，其 config 为 `sha256:4b9e1327dc15f95718f2f847a1a303ea5a866cf5dd69084705e1e0a18467bd35`。联网 Dockerfile 默认固定该 manifest。
 
 ```bash
 git clone https://github.com/ChibiQuest/slime-dsv4.git
@@ -14,21 +14,21 @@ cd slime-dsv4
 bash online/build.sh
 ```
 
-七份最小训练补丁已随仓库提供。默认构建的 `reference` 阶段会应用这些补丁，并校验九个关键运行文件。
+七份项目训练补丁及一份上游 Torch-NPU 兼容修正已随仓库提供。默认构建的 `reference` 阶段会应用这些补丁，并校验十个关键运行文件。
 
 ```bash
 docker run --rm --runtime runc --network none \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
-  -v "$PWD/verify.py:/verify.py:ro" slime-local:a5-online-reference python3 /verify.py
+  -v "$PWD/verify.py:/verify.py:ro" slime-local:a5-cann920-reference python3 /verify.py
 ```
 
 构建机需要访问 Quay、Ubuntu apt 源、GitCode、GitHub 及 Release 下载、PyPI、PyTorch CPU wheel 源、Rust 和 crates.io。ARM64 的 `straw-queue 0.1.3` 从源码编译。若组织网络使用 TLS 检查，可将获准随镜像分发的站点 CA 公共证书（`*.crt`）放入 `online/trust/`。Docker 可用 `--build-arg https_proxy --build-arg http_proxy` 传递当前 shell 的代理设置。训练时挂载模型到 `/models/Qwen3.5-35B-A3B`。`reference` 阶段还需访问 Hugging Face，它从固定的公开数据集提交下载 DAPO JSONL 并校验 SHA-256，与 184 的训练文件逐字节对应。[公开 DAPO 数据集](https://huggingface.co/datasets/zhuzilin/dapo-math-17k/tree/2e65612930298bde4c5d58fd97b3f23a483aaff9)
 
-源码与补丁顺序见 [Git 下载脚本](online/sources.sh)，四个 950 ZIP 及 Triton-Ascend wheel 的地址和 SHA-256 见 [发行包下载脚本](online/download.sh)。[联网构建说明及验证范围](online/README.md) 包含网络要求和当前验证状态。
+源码与补丁顺序见 [Git 下载脚本](online/sources.sh)，CANN 9.2.0 / Torch 2.13 的 950 wheel ZIP 及 Triton-Ascend wheel 的地址和 SHA-256 见 [发行包下载脚本](online/download.sh)。[联网构建说明及验证范围](online/README.md) 包含网络要求和当前验证状态。
 
 ### 宿主机要求
 
-以下是实测机器的版本。驱动、固件、Docker 和 Ascend Docker Runtime 由宿主机提供。目标机应先按其 950DT 机型部署匹配的软件包，并确认 `npu-smi info` 能枚举设备、Docker 已注册 `ascend` runtime。[昇腾容器运行时安装说明](https://www.hiascend.com/doc_center/source/zh/mindx-dl/50rc2/dockerruntime/dockerruntimeug/dlruntime_ug_007.html)
+以下记录本次构建主机的版本。官方 SGLang 9.2.0 配套表使用 HDK 26.2.0、TorchNPU 2.13.0。当前宿主机仍有其他任务运行，本轮不改动宿主驱动。驱动、固件、Docker 和 Ascend Docker Runtime 由宿主机提供。目标机应先按其 950DT 机型部署匹配的软件包，并确认 `npu-smi info` 能枚举设备、Docker 已注册 `ascend` runtime。[昇腾容器运行时安装说明](https://www.hiascend.com/doc_center/source/zh/mindx-dl/50rc2/dockerruntime/dockerruntimeug/dlruntime_ug_007.html)
 
 | 宿主组件 | 实测版本 |
 |---|---|
@@ -48,20 +48,20 @@ grep -E '^(Version|package_version)=' /usr/local/Ascend/{driver,firmware}/versio
 
 | 组件 | 版本 |
 |---|---|
-| 容器 OS / Python | Ubuntu 22.04.5 / Python 3.12.13 |
-| CANN / ATB | 9.1.0（V100R001C11SPC001B243）/ 9.1.0.B150 |
-| PyTorch / torch-npu | 2.10.0+cpu / 2.10.0.post6 |
-| Triton / Triton-Ascend | 3.5.0 / 3.2.2 |
+| 容器 OS / Python | Ubuntu 22.04.5 / Python 3.12.15 |
+| CANN / ATB | 9.2.0（V100R001C12SPC001B237）/ 9.2.0.B120 |
+| PyTorch / torch-npu | 2.13.0+cpu / 2.13.0 |
+| Triton / Triton-Ascend | 3.6.0 / 3.6.0+dev20261105160244 |
 | SGLang | 303484f3da5789f0a405bc8cfc158dff6d3791b8 |
 | MindSpeed-Bridge | 6142ca74e45bf083630171672c72870e27d8bf22 |
 | MindSpeed | 83654268ad10020d332a40718eee1a49f9c5178c |
 | MindSpeed-Ops | d8a496617404245c02d2f91fb65fafffda9072dd |
 | Transformers / FLA | 5.19.0 / 0.5.2 |
 
-联网构建镜像的 [303 项 Python 包版本](versions/online-python-packages.txt) 和 [CANN 组件记录](versions/cann-components.tsv) 随仓库提供。其他源码提交、二进制发布包及校验值见下载脚本。
+联网构建镜像的 [Python 包实装版本](versions/online-python-packages.txt) 和 [CANN 组件记录](versions/cann-components.tsv) 随仓库提供。其他源码提交、二进制发布包及校验值见下载脚本。
 
 ### 验证范围
 
-无缓存主流程、补丁重放、九个运行文件哈希、公开数据校验，以及最终新镜像的软件版本和 CPU 导入检查均通过。[完整验证记录](online/validation.md)
+CANN 9.2.0 配方的 44 步构建已完成，十个关键运行文件和 DAPO 数据 SHA-256 校验通过。26 个主要包版本、Slime / Bridge / FLA 导入、DeepEP / 950 算子库 / Torch Memory Saver / Triton Ascend 后端加载均通过。基于本轮镜像更新了 Python、Ubuntu 和 CANN 实装清单。
 
-基础镜像使用已核验的本地 CANN 缓存，184 的 Docker 服务直接拉取 Quay 时超时。从空镜像库拉取基础镜像和新的八卡训练尚未验证。
+当前 184 的 8 张卡均有其他任务占用，未执行新底座的 NPU 算子精度测试或八卡训练。无设备容器中的训练 CLI 被 Slime 的 NPU 可用性检查拦住，不能据此认定训练启动通过。构建过程及验证边界见 [验证记录](online/validation.md)。
