@@ -1,0 +1,110 @@
+ARG CANN_BASE=quay.io/ascend/cann:9.1.0-950-ubuntu22.04-py3.12@sha256:0e5eaed7ebfae929b377c8f16acda3114bef58fd27ba6f7a3d2ef9c7089aa230
+FROM ${CANN_BASE} AS foundation
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /workspace
+COPY online/trust/ /opt/slime-a5-build/trust/
+RUN find /opt/slime-a5-build/trust -maxdepth 1 -name '*.crt' -exec cp '{}' /usr/local/share/ca-certificates/ ';' && update-ca-certificates
+RUN test "$(uname -m)" = aarch64 && python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)' && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build libnuma-dev libgl1 libglib2.0-0 git curl unzip xz-utils \
+      patch pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
+
+COPY online/constraints.txt /opt/slime-a5-build/constraints.txt
+ENV PIP_CONSTRAINT=/opt/slime-a5-build/constraints.txt
+RUN python3 -m pip install --upgrade pip 'setuptools==80.10.2' 'wheel==0.45.1' packaging && \
+    python3 -m pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu && \
+    python3 -m pip install torch-npu==2.10.0.post6 pybind11==3.0.3
+
+# No cp312 ARM64 straw-queue 0.1.3 wheel is published. Compile the PyPI release.
+RUN set -eu; cd /tmp; rust=rust-1.89.0-aarch64-unknown-linux-gnu; \
+    for suffix in .tar.xz .tar.xz.sha256; do \
+      curl -fLsS --retry 3 "https://static.rust-lang.org/dist/$rust$suffix" -o "$rust$suffix"; \
+    done; sha256sum -c "$rust.tar.xz.sha256"; tar -xJf "$rust.tar.xz"; \
+    bash "$rust/install.sh" --prefix=/usr/local --components=rustc,cargo,rust-std-aarch64-unknown-linux-gnu; \
+    python3 -m pip install --no-binary=straw-queue straw-queue==0.1.3; rm -rf "$rust" "$rust.tar.xz" "$rust.tar.xz.sha256"
+
+COPY online/sources.sh online/download.sh /opt/slime-a5-build/
+RUN bash /opt/slime-a5-build/sources.sh
+RUN bash /opt/slime-a5-build/download.sh /opt/slime-a5-build/downloads
+
+RUN cd /workspace/sglang/python && cp pyproject_npu.toml pyproject.toml && \
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG=0.5.21 python3 -m pip install -e '.[all_npu]'
+RUN set -e; mkdir /tmp/opp950; cd /tmp/opp950; \
+    for f in /opt/slime-a5-build/downloads/*2026.9.0.post11*.zip; do unzip -oq "$f"; done; \
+    source /usr/local/Ascend/cann-9.1.0/set_env.sh; chmod +x ./*.run; \
+    ./CANN-custom_ops-none-linux.aarch64.run --install-path=/usr/local/Ascend/cann-9.1.0/opp; \
+    ./cann-ops-transformer-custom_linux-aarch64.run --install-path=/usr/local/Ascend/cann-9.1.0/opp; \
+    python3 -m pip install custom_ops-*.whl sgl_kernel_npu-*.whl attentions-*.whl deep_ep-*.whl torch_memory_saver-*.whl; \
+    cd "$(python3 -c 'import sysconfig;print(sysconfig.get_path("purelib"))')"; ln -sf deep_ep/deep_ep_cpp*.so .; \
+    python3 -m pip install memfabric-hybrid==1.2.1 memcache-hybrid==1.2.1 memfabric-zbal==1.2.21004.post1 sglang-router==0.3.2; \
+    rm -rf /tmp/opp950
+RUN python3 -m pip install /opt/slime-a5-build/downloads/triton_ascend-*.whl \
+      triton==3.5.0 numpy==1.26.4 scipy==1.13.1 ray==2.60.1 && \
+    source /usr/local/Ascend/ascend-toolkit/set_env.sh && cd /workspace/sgl-kernel-npu/contrib/torch_memory_saver/python && \
+    python3 setup.py bdist_wheel && python3 -m pip install --force-reinstall --no-deps dist/torch_memory_saver*.whl
+RUN python3 -m pip install -e /workspace/Megatron-LM -e /workspace/mbridge -e /workspace/MegatronAdaptor && \
+    python3 -m pip install --no-build-isolation -e /workspace/TransformerEngineNPU && \
+    python3 -m pip install --no-build-isolation 'nvidia-modelopt[torch]==0.46.1' && \
+    python3 -m pip install peft hydra-core && python3 -m pip install --no-deps flash-linear-attention==0.5.2 fla-core==0.5.2 && \
+    python3 -m pip install --no-deps --no-build-isolation -e /workspace/MindSpeed-Bridge
+RUN cd /workspace/slime-ascend/slime && sed -i '/^sunabako>=0.1.2$/d' requirements.txt && \
+    sed -i 's/manylinux1_x86_64/linux_aarch64/' setup.py && python3 -m pip install -e . && \
+    python3 -m pip uninstall -y nvidia-resiliency-ext megatron-energon multi-storage-client && \
+    python3 -m pip install psutil==6.0.0 PyYAML==6.0.1 && python3 -m pip install --no-deps pyarrow==25.0.1
+ENV SGLANG_NPU_FORWARD_NATIVE_GEMMA_RMS_NORM=1
+RUN printf '%s\n' \
+    'source /usr/local/Ascend/ascend-toolkit/set_env.sh' \
+    'source /usr/local/Ascend/nnal/atb/set_env.sh' \
+    'source /usr/local/Ascend/cann-9.1.0/opp/vendors/customize/bin/set_env.bash' \
+    'source /usr/local/Ascend/cann-9.1.0/opp/vendors/custom_transformer/bin/set_env.bash' >> /root/.bashrc
+
+FROM foundation AS upstream
+RUN set -eu; mv /workspace/sglang-main /opt/sglang-main; mkdir -p /opt/main-installer/kernel /opt/grpo/scripts; \
+    cp -a /workspace/slime-ascend/slime /opt/grpo/slime; \
+    cp /workspace/slime-ascend/scripts/run-qwen3.5-35b-a3b-npu.sh /opt/grpo/scripts/; \
+    sed -i 's/^transformers==5.12.1$/transformers==5.19.0/' "$PIP_CONSTRAINT"; \
+    python3 -m pip install --no-deps setuptools-scm==8.3.1 sgl-deepseek-recipe==0.2.2 timm==1.0.25 tokenizers==0.23.3 transformers==5.19.0 xgrammar==0.2.9; \
+    python3 -m zipfile -e /opt/slime-a5-build/downloads/sgl-kernel-npu-2026.11.0.post18*.zip /opt/main-installer/kernel; \
+    python3 -m pip install --no-index --no-deps --force-reinstall /opt/main-installer/kernel/*.whl; \
+    cd /opt/sglang-main/python; cp pyproject_npu.toml pyproject.toml; \
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SGLANG=0.dev0+g303484f3da57 python3 -m pip install --no-build-isolation --no-deps -e .; \
+    f=sglang/srt/utils/torch_memory_saver_adapter.py; test "$(grep -c 'def cuda_graph(self, \*\*kwargs)' "$f")" = 3; \
+    sed -i 's/def cuda_graph(self, \*\*kwargs)/def cuda_graph(self, *args, **kwargs)/;s/return _memory_saver.cuda_graph(\*\*kwargs)/return _memory_saver.cuda_graph(*args, **kwargs)/' "$f"
+ENV PYTHONPATH=/opt/grpo/slime:/workspace/Megatron-Bridge/src:/workspace/Megatron-LM:/workspace/MegatronAdaptor:/workspace/TransformerEngineNPU:/opt/sglang-main/python:${PYTHONPATH}
+COPY checksums/bridge-package.sha256 /opt/slime-a5-build/
+RUN set -eu; cd /workspace; mv MindSpeed-Bridge MindSpeed-Bridge-pr154; mv bridge-upgrade/MindSpeed-Bridge MindSpeed-Bridge; \
+    cd MindSpeed-Bridge; sha256sum --quiet -c /opt/slime-a5-build/bridge-package.sha256; \
+    python3 -m pip install --no-deps --no-build-isolation -e . -e /workspace/bridge-upgrade/MindSpeed -e /workspace/bridge-upgrade/MindSpeed-Ops; \
+    python3 -m pip install --no-deps megatron-energon==7.3.2 multi-storage-client==0.50.0
+COPY patches/ /opt/slime-a5-build/bridge-patches/
+RUN cd /opt/grpo/slime && patch --batch --forward --fuzz=0 -p1 < /opt/slime-a5-build/bridge-patches/slime-bridge-args.patch && \
+    patch --batch --forward --fuzz=0 -p1 < /opt/slime-a5-build/bridge-patches/qwen35-gdn-fla.patch && \
+    echo 'a8ded687e62746d57f7e28665e4c2ddfbb15fe1c62d7b529bbef580d4594a9e3  slime/backends/megatron_utils/mindspeed_bridge.py' | sha256sum -c - && \
+    echo 'd37d7b24f14086c6cc0f9e2cad83235acf4da42a4d321ede80dd972006f0800a  slime_plugins/models/mindspeed_bridge/qwen35_vl.py' | sha256sum -c -
+# Rust was only required to build the ARM64 straw wheel.
+RUN /usr/local/lib/rustlib/uninstall.sh && rm -rf /root/.cargo
+WORKDIR /opt/grpo
+RUN sed -i \
+      -e 's/--actor-num-gpus-per-node 8/--actor-num-gpus-per-node 4/' \
+      -e 's/--rollout-num-gpus 8/--rollout-num-gpus 4/' \
+      -e 's/--expert-model-parallel-size 4/--expert-model-parallel-size 2/' \
+      -e 's/0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15/0,1,2,3,4,5,6,7/g' \
+      -e 's/--sglang-cuda-graph-bs /--sglang-cuda-graph-bs-decode /' \
+      -e 's/--sglang-enable-dp-attention/--sglang-attn-dp-size 1/' \
+      -e '/--sglang-enable-dp-lm-head/d' scripts/run-qwen3.5-35b-a3b-npu.sh && \
+    bash -n scripts/run-qwen3.5-35b-a3b-npu.sh
+ENV HF_CHECKPOINT=/models/Qwen3.5-35B-A3B PROMPT_DATA=/data/dapo-math-17k.jsonl SLIME_ASCEND_ROOT=/opt/grpo
+CMD ["/bin/bash"]
+
+FROM upstream AS reference
+COPY online/compat/ /opt/slime-a5-build/training-patches/
+COPY online/apply-training.sh /opt/slime-a5-build/
+COPY online/runtime.sha256 /opt/slime-a5-build/
+RUN bash /opt/slime-a5-build/apply-training.sh /opt/slime-a5-build/training-patches && \
+    sha256sum -c /opt/slime-a5-build/runtime.sha256
+RUN curl --fail --location --retry 3 \
+      https://huggingface.co/datasets/zhuzilin/dapo-math-17k/resolve/2e65612930298bde4c5d58fd97b3f23a483aaff9/dapo-math-17k.jsonl \
+      -o /opt/grpo/dapo-math-17k.jsonl && \
+    echo 'cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6  /opt/grpo/dapo-math-17k.jsonl' | sha256sum -c -
+ENV PROMPT_DATA=/opt/grpo/dapo-math-17k.jsonl
+ENV SGLANG_NPU_DISABLE_ACL_FORMAT_WEIGHT=1

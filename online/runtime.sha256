@@ -1,0 +1,9 @@
+091b4e755f8212faef4a8be6c760666f9b38f24f0c68be011fbae6129d5570a7  /workspace/Megatron-LM/megatron/core/pipeline_parallel/p2p_communication.py
+7fa21f0a44d0a5b6e9e42ca2b6d1945f852026834359616e80cfd1d201b4abeb  /workspace/MegatronAdaptor/megatron_adaptor/patches/megatron/megatron_basic.py
+c00fe44ff8a296ef35ef3b5913d75b533b6318edbbec508a8bee773d663a4776  /workspace/Megatron-Bridge/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
+5baf88202dd5c8a34eff8af7cbe98c0333f798d0097dc82c69cd3f7e0a83d877  /opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_tensor.py
+02713131c9e3ef713602cbbd7c87a79722c6cd66722f9b389607c1b79f90313e  /opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_distributed.py
+644fce27b690cb44afa2f153e0f7d25b54f22f64d0bcdc16e73d5cbcdf486bf6  /opt/grpo/slime/slime/backends/sglang_utils/sglang_engine.py
+3e88bdfd6b10c91b7b3f56e5494915b8bc365d3148b45936535f3e8ad93f4fa1  /opt/grpo/slime/slime/utils/tensor_backper.py
+304c6f7c6335974bb3c87e546377a5ab9955558a6e0545300e7edb602e0e1b63  /usr/local/python3.12.13/lib/python3.12/site-packages/sgl_kernel_npu/fla/utils.py
+180b3200d6cadc883e910ed45048ba697d63392f48cf5dde87280f3785b7891d  /usr/local/python3.12.13/lib/python3.12/site-packages/fla/modules/backends/triton_ascend/causal_conv1d.py

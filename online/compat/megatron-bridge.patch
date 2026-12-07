@@ -1,0 +1,14 @@
+diff --git a/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py b/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
+index 811d0b605..c9cefa195 100644
+--- a/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
++++ b/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
+@@ -35,6 +35,6 @@ from .modeling_qwen3_asr import Qwen3ASRAudioEncoder, Qwen3ASRForConditionalGene
+ from .processing_qwen3_asr import Qwen3ASRProcessor
+ 
+ 
+-AutoConfig.register("qwen3_asr", Qwen3ASRConfig)
+-AutoModel.register(Qwen3ASRConfig, Qwen3ASRForConditionalGeneration)
+-AutoProcessor.register(Qwen3ASRConfig, Qwen3ASRProcessor)
++AutoConfig.register("qwen3_asr", Qwen3ASRConfig, exist_ok=True)
++AutoModel.register(Qwen3ASRConfig, Qwen3ASRForConditionalGeneration, exist_ok=True)
++AutoProcessor.register(Qwen3ASRConfig, Qwen3ASRProcessor, exist_ok=True)

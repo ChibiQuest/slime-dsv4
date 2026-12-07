@@ -1,0 +1,7 @@
+6c1188ebe2795dd950b0433184e35997fb1aba8ab27ddcb63ce4ca93194fed67  online/compat/950-fla-conv-dx-ub.patch
+903508502b8bc0526949c0b6199b5ea740f518f8f4d4b65df05819e9a3e9117e  online/compat/950-gdn-split-ub.patch
+97b559fe95fef8c23ce57d1c3b440c54ca24837b29e1cb688234cee9db5e36b7  online/compat/950-pageable-weight-backup.patch
+a6806d7e105b28a2a1374d1c9e27dacbcd89359b21515526e07862cf2a2c74ac  online/compat/adaptor-args.patch
+27b974b6b3cff2265cff15056ce7cf13a281443a2d5160c1efccee6928e4a564  online/compat/megatron-bridge.patch
+32b2c0397b5d6efd476cedeeab614b428066878d2257edfe4c7c92df778eba6f  online/compat/megatron-pp.patch
+165b0bae2c00f058a5f93b7a844ad56880baf0d896bf3bb7f62f583ba1153968  online/compat/slime-main-sync.patch

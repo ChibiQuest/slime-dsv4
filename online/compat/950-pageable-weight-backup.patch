@@ -1,0 +1,21 @@
+--- a/slime/utils/tensor_backper.py
++++ b/slime/utils/tensor_backper.py
+@@ -25,8 +25,9 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             if name not in backup_dict:
+-                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=True)
+-            backup_dict[name].copy_(param.detach(), non_blocking=True)
++                # A full model snapshot can exceed the host pinned-memory budget on A5.
++                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=False)
++            backup_dict[name].copy_(param.detach())
+         accelerator.synchronize()
+ 
+     @torch.no_grad()
+@@ -34,5 +35,5 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             assert name in backup_dict
+-            param.copy_(backup_dict[name], non_blocking=True)
++            param.copy_(backup_dict[name])
+         accelerator.synchronize()

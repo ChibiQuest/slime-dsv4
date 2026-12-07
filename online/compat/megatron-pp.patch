@@ -1,0 +1,76 @@
+--- a/megatron/core/pipeline_parallel/p2p_communication.py
++++ b/megatron/core/pipeline_parallel/p2p_communication.py
+@@ -202,25 +202,29 @@
+             (recv_prev_shape, recv_next_shape)
+         """
+         config = self.config
++        get_shape_group = getattr(config, "get_pipeline_shape_exchange_group", None)
++        use_cpu_shapes = get_shape_group is not None and not config.use_ring_exchange_p2p
++        shape_group = get_shape_group() if use_cpu_shapes else self.pp_group
++        shape_device = "cpu" if use_cpu_shapes else torch.cuda.current_device()
+         recv_prev_shape_tensor = None
+         recv_next_shape_tensor = None
+         send_prev_shape_tensor = None
+         send_next_shape_tensor = None
+         if recv_prev:
+             recv_prev_shape_tensor = torch.empty(
+-                (3,), device=torch.cuda.current_device(), dtype=torch.int64
++                (3,), device=shape_device, dtype=torch.int64
+             )
+         if recv_next:
+             recv_next_shape_tensor = torch.empty(
+-                (3,), device=torch.cuda.current_device(), dtype=torch.int64
++                (3,), device=shape_device, dtype=torch.int64
+             )
+         if tensor_send_prev is not None:
+             send_prev_shape_tensor = torch.tensor(
+-                tensor_send_prev.size(), device=torch.cuda.current_device(), dtype=torch.int64
++                tensor_send_prev.size(), device=shape_device, dtype=torch.int64
+             )
+         if tensor_send_next is not None:
+             send_next_shape_tensor = torch.tensor(
+-                tensor_send_next.size(), device=torch.cuda.current_device(), dtype=torch.int64
++                tensor_send_next.size(), device=shape_device, dtype=torch.int64
+             )
+ 
+         if config.use_ring_exchange_p2p:
+@@ -235,22 +239,22 @@
+             ops = []
+             if send_prev_shape_tensor is not None:
+                 send_prev_op = torch.distributed.P2POp(
+-                    torch.distributed.isend, send_prev_shape_tensor, self.prev_rank, self.pp_group
++                    torch.distributed.isend, send_prev_shape_tensor, self.prev_rank, shape_group
+                 )
+                 ops.append(send_prev_op)
+             if recv_prev_shape_tensor is not None:
+                 recv_prev_op = torch.distributed.P2POp(
+-                    torch.distributed.irecv, recv_prev_shape_tensor, self.prev_rank, self.pp_group
++                    torch.distributed.irecv, recv_prev_shape_tensor, self.prev_rank, shape_group
+                 )
+                 ops.append(recv_prev_op)
+             if send_next_shape_tensor is not None:
+                 send_next_op = torch.distributed.P2POp(
+-                    torch.distributed.isend, send_next_shape_tensor, self.next_rank, self.pp_group
++                    torch.distributed.isend, send_next_shape_tensor, self.next_rank, shape_group
+                 )
+                 ops.append(send_next_op)
+             if recv_next_shape_tensor is not None:
+                 recv_next_op = torch.distributed.P2POp(
+-                    torch.distributed.irecv, recv_next_shape_tensor, self.next_rank, self.pp_group
++                    torch.distributed.irecv, recv_next_shape_tensor, self.next_rank, shape_group
+                 )
+                 ops.append(recv_next_op)
+             if len(ops) > 0:
+@@ -258,9 +262,9 @@
+                 for req in reqs:
+                     req.wait()
+ 
+-            # To protect against race condition when using batch_isend_irecv().
+-            # should take this out once the bug with batch_isend_irecv is resolved.
+-            torch.cuda.synchronize()
++            if not use_cpu_shapes:
++                # Protect against races in the accelerator batch_isend_irecv path.
++                torch.cuda.synchronize()
+ 
+         recv_prev_shape = [0, 0, 0]
+         if recv_prev_shape_tensor is not None:

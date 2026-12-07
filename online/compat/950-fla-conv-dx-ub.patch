@@ -1,0 +1,21 @@
+--- a/fla/modules/backends/triton_ascend/causal_conv1d.py
++++ b/fla/modules/backends/triton_ascend/causal_conv1d.py
+@@ -564,13 +564,17 @@
+             BD = min(16, max(8, triton.next_power_of_2(D)))
+         else:
+             BD, BT = _npu_tile_config(T, BT, D, dy.dtype, None)
++    # Ascend 950 has 248 KiB of vector UB. The BF16 512 x 32 dx tile exceeds it.
++    tile_budget = 8192
++    BT = min(BT, tile_budget // BD)
+     if cu_seqlens is not None:
+         chunk_indices = prepare_chunk_indices(cu_seqlens, BT, cu_seqlens_cpu=cu_seqlens_cpu)
+         NT = len(chunk_indices)
+     else:
+         chunk_indices = None
+         NT = triton.cdiv(T, BT)
+-    BD = _clamp_bd_for_grid(B, NT, D, BD)
++    # The chunked launch below also handles grids that cannot grow BD within this budget.
++    BD = min(_clamp_bd_for_grid(B, NT, D, BD), tile_budget // BT)
+     BW = triton.next_power_of_2(W)
+ 
+     stride_dy_n, stride_dy_t, stride_dy_d = dy.stride()

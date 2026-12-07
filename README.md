@@ -1,5 +1,31 @@
 # 昇腾 A5 上的 Qwen3.5 GRPO 环境
 
+## 从公共 CANN 镜像联网重建
+
+[`Dockerfile.online`](Dockerfile.online) 适用于可联网的 Linux arm64 Docker。它从 `quay.io/ascend/cann:9.1.0-950-ubuntu22.04-py3.12` 起步，构建时下载固定的 Git 提交、950 OPP、PyTorch/NPU、Triton、训练框架及其他依赖，在容器内重放 PR154 补丁。构建过程不读取 184 的目录、离线 TAR 或模型权重。
+
+在仓库目录执行以下命令。默认构建含七份训练兼容补丁的 `reference` 阶段，构建脚本先校验所需输入，再拉取并核验 CANN 基础镜像：
+
+Quay 的 Linux arm64 manifest 为 `sha256:0e5eaed7ebfae929b377c8f16acda3114bef58fd27ba6f7a3d2ef9c7089aa230`，其 config 与 184 实际用过的 `33b55f16…` 相同。联网 Dockerfile 默认固定该 manifest。
+
+```bash
+bash online/build.sh
+```
+
+七份最小训练补丁已随仓库提供，并获项目所有者授权公开。构建过程中会校验补丁后的九个关键运行文件。`upstream` 阶段可用 `bash online/build.sh upstream` 单独构建，与 `reference` 的差异包括权重同步、流水线通信、权重备份和两个 950 算子。部署训练环境请使用默认的 `reference`。
+
+```bash
+docker run --rm --runtime runc --network none \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+  -v "$PWD/verify.py:/verify.py:ro" slime-local:a5-online-reference python3 /verify.py
+```
+
+构建机需要访问 Quay、Ubuntu apt 源、GitCode、GitHub 及 Release 下载、PyPI、PyTorch CPU wheel 源、Rust 和 crates.io。ARM64 的 `straw-queue 0.1.3` 从源码编译。若组织网络使用 TLS 检查，可将获准随镜像分发的站点 CA 公共证书（`*.crt`）放入 `online/trust/`。Docker 可用 `--build-arg https_proxy --build-arg http_proxy` 传递当前 shell 的代理设置。训练时挂载模型到 `/models/Qwen3.5-35B-A3B`。`reference` 阶段还需访问 Hugging Face，它从固定的公开数据集提交下载 DAPO JSONL 并校验 SHA-256，与 184 的训练文件逐字节对应。`upstream` 阶段默认从 `/data/dapo-math-17k.jsonl` 读取挂载的数据。[公开 DAPO 数据集](https://huggingface.co/datasets/zhuzilin/dapo-math-17k/tree/2e65612930298bde4c5d58fd97b3f23a483aaff9)
+
+源码与补丁顺序见 [Git 下载脚本](online/sources.sh)，四个 950 ZIP 及 Triton-Ascend wheel 的地址和 SHA-256 见 [发行包下载脚本](online/download.sh)。[联网构建说明及验证范围](online/README.md) 包含缓存基础镜像的用法和当前验证状态。
+
+对照 184 时，公开 PR154 还原了基础 Slime 工作树。训练镜像实际加载的三份主线权重同步文件由 `slime-main-sync.patch` 还原。历史诊断目录中的测试缓存和单独的 reference 异常捕获工具不参与训练镜像构建。
+
 ## 在新 A5 上离线构建
 
 公开仓库提供构建配方和版本清单。首次部署需从项目交付方取得 **`sglang-main-a5-msb6142ca74-offline-build.tar`** 和对应的 `.sha256` 文件。TAR 含 PR154 基础镜像（已安装 CANN、950 OPP、PyTorch/NPU）、构建 SGLang main 和新版 Bridge 的全部输入、可直接构建的 Dockerfile 以及验证脚本。将两个文件放到目标机同一目录，执行：
