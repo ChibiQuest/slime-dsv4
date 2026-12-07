@@ -101,14 +101,13 @@ ENV HF_CHECKPOINT=/models/Qwen3.5-35B-A3B PROMPT_DATA=/data/dapo-math-17k.jsonl 
 CMD ["/bin/bash"]
 
 FROM upstream AS reference
+LABEL org.opencontainers.image.version="a5-cann920-r4"
+# Include the validated GDN output launcher and serialized NPU graph update.
 COPY online/compat/ /opt/slime-a5-build/training-patches/
 COPY online/apply-training.sh /opt/slime-a5-build/
 COPY online/runtime.sha256 /opt/slime-a5-build/
 RUN bash /opt/slime-a5-build/apply-training.sh /opt/slime-a5-build/training-patches && \
     sha256sum -c /opt/slime-a5-build/runtime.sha256
-RUN curl --fail --location --retry 3 \
-      https://huggingface.co/datasets/zhuzilin/dapo-math-17k/resolve/2e65612930298bde4c5d58fd97b3f23a483aaff9/dapo-math-17k.jsonl \
-      -o /opt/grpo/dapo-math-17k.jsonl && \
-    echo 'cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6  /opt/grpo/dapo-math-17k.jsonl' | sha256sum -c -
-ENV PROMPT_DATA=/opt/grpo/dapo-math-17k.jsonl
 ENV SGLANG_NPU_DISABLE_ACL_FORMAT_WEIGHT=1
+
+COPY verify.py online/check-gdn.py /opt/slime-a5-build/

@@ -1,6 +1,6 @@
 # 从公开 CANN 基础镜像构建
 
-在 Linux arm64 主机上克隆本仓库后，执行 `bash online/build.sh`。此入口使用 `Dockerfile.online`，所有本地构建输入均随仓库提供。源码和二进制依赖从固定的公开提交或发行包下载，模型权重在运行时另行挂载。
+在 Linux arm64 主机上克隆本仓库后，执行 `bash online/build.sh`。此入口使用 `Dockerfile.online`，所有本地构建输入均随仓库提供。源码和二进制依赖从固定的公开提交或发行包下载，模型权重和训练数据在运行时另行挂载。
 
 ```bash
 git clone https://github.com/ChibiQuest/slime-dsv4.git
@@ -12,9 +12,11 @@ bash online/build.sh
 
 源码固定为 SGLang `303484f3da5789f0a405bc8cfc158dff6d3791b8`、MindSpeed-Bridge `6142ca74e45bf083630171672c72870e27d8bf22`、MindSpeed `83654268ad10020d332a40718eee1a49f9c5178c`、MindSpeed-Ops `d8a496617404245c02d2f91fb65fafffda9072dd`。其余源码提交见 [sources.sh](sources.sh)。主要 Python 版本由 Dockerfile 和 [constraints.txt](constraints.txt) 固定。`versions/` 保存本轮 CANN 9.2.0 镜像的实装版本，联网解析的其他间接依赖可能随软件源变化。
 
-构建网络需要访问 Quay、Ubuntu ports apt、GitHub、GitCode、GitHub Releases、PyPI、PyTorch CPU wheel 源、Rust、crates.io 和 Hugging Face。Docker daemon 的拉取代理与构建容器的代理分别配置。脚本可传递当前 shell 的标准代理环境变量，凭据无需写入仓库。组织网络的 CA 公共证书可放入 `online/trust/*.crt`，这些文件被 Git 忽略，并会安装进构建镜像。
+构建网络需要访问 Quay、Ubuntu ports apt、GitHub、GitCode、GitHub Releases、PyPI、PyTorch CPU wheel 源、Rust 和 crates.io。Docker daemon 的拉取代理与构建容器的代理分别配置。脚本可传递当前 shell 的标准代理环境变量，凭据无需写入仓库。组织网络的 CA 公共证书可放入 `online/trust/*.crt`，这些文件被 Git 忽略，并会安装进构建镜像。
 
-训练阶段的九份补丁清单见 [compat/README.md](compat/README.md)。构建入口校验补丁 SHA-256，应用补丁后校验十一个关键运行文件。DAPO JSONL 从公开数据集固定提交下载，SHA-256 为 `cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6`。Qwen3.5 模型权重由部署方挂载，宿主驱动、固件和 Ascend Docker Runtime 按根目录说明安装。
+当前 reference 构建版本为 r4，十一份补丁清单见 [compat/README.md](compat/README.md)。构建入口校验补丁 SHA-256，应用补丁后校验十三个关键运行文件。GDN 通用输出替代和图更新串行化已写入镜像，不再需要挂载临时模型工厂或算子源码。构建不下载数据集，镜像不打包模型权重或训练数据；宿主驱动、固件和 Ascend Docker Runtime 按根目录说明安装。
+
+运行时挂载模型目录到 `/models/Qwen3.5-35B-A3B`、训练数据目录到 `/data`。默认训练文件路径为 `/data/dapo-math-17k.jsonl`；可用 `-e HF_CHECKPOINT=/your/model/path -e PROMPT_DATA=/your/data.jsonl` 指定其他容器内路径。这些文件无需在构建前准备。
 
 构建后的 CPU 导入检查：
 
@@ -25,7 +27,7 @@ docker run --rm --runtime runc --network none \
   slime-local:a5-cann920-reference python3 /verify.py
 ```
 
-9.2.0 配方已完成 44 步构建、十个运行文件和公开 DAPO 校验、主要包版本及 CPU 导入检查。NPU 基础前后向、GDN BF16 小样本前后向 CPU 对照已通过。首次八卡试跑发现并修复 Energon 的缺失依赖，修复后的 100 步训练正在执行，完整结果见 [validation.md](validation.md)。
+r4 将已通过真实捕获前后向、原失败批次非零梯度单步和无探针两轮在线流程的改动纳入公开配方，缓存构建及 CPU 导入检查已通过。两轮在线奖励/优势均为零；独立百步训练在 2026-12-07 18:31 完成 16 步，其中 15 步梯度非零，尚待百步验收。构建条件、CPU 导入及设备侧验证的范围分别记录于 [validation.md](validation.md)。镜像同时自带 `/opt/slime-a5-build/verify.py` 和 `check-gdn.py`；后者只应在设备空闲且可见时运行。
 
 新配套为 PyTorch 2.13.0、torch-npu 2.13.0、Triton 3.6.0、Triton-Ascend 3.6.0+dev20261105160244、MemFabric 1.5.0.dev20261127。950 算子发行包为 2026.11.0.post18 的 CANN 9.2.0 / Torch 2.13 构建，保持与指定 SGLang 提交匹配。
 

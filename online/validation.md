@@ -2,6 +2,25 @@
 
 验证主机：141.62.17.184，Linux arm64 / Ascend 950DT。日期：2026-12-07（北京时间）。
 
+## 最新：r4 公开配方构建通过，百步仍待验收
+
+2026-12-07 18:36 核验：按使用者要求移除数据集下载后，r4 的 44 步缓存构建成功，`build.exit=0`、`verify.exit=0`。成品为 `slime-local:a5-cann920-public-r4`，另有本机别名 `slime-local:a5-cann920-reference-r4`；镜像 ID 为 `sha256:87cf31f27824c2b2b056afbca82cd3851e011dac9fc832952effd5907fe70dff`，创建时间为北京时间 18:35:17。这是公开 Dockerfile 配方的本机构建结果，未上传成品镜像到 registry。
+
+- `reference` 阶段累计十一份兼容补丁，以 `--fuzz=0` 严格应用；十三个关键运行文件 SHA-256 在构建时及成品 CPU 容器内全部通过。`CHECK_ONLY=1 bash online/build.sh` 及所有 `online/*.sh` 语法检查通过。
+- 新增 `950-gdn-output-generic.patch`：仅将 GDN 前向输出改为 FLA 通用 kernel，固定 BK/BV=32、num_warps=4，并按 Ascend grid 上限拆分 launch；保留其他前后向阶段。计算体与已验证临时输出函数经 AST 核对一致。
+- 新增 `sglang-npu-graph-update-serial.patch`：等待 `graph.update` 完成后再 `graph.replay`；成品源码与两轮及长跑使用的挂载源码逐字节一致。无需挂载临时模型工厂、输出模块或图源码。
+- CPU 容器使用 `--runtime runc --network none`，只读挂载宿主驱动目录，没有映射 NPU 设备或执行 `--npu`。26 项主要包版本、深层训练依赖、原生扩展导入、CUDA 后端防误判以及新增两项源码路径检查通过。无设备环境仍有设备枚举、Triton 回退和 `mindspeed_ops_C` 未生成等告警；本次不据此声称所有设备算子通过。
+- 构建复用已核验基础镜像和依赖缓存，保留构建主机原有站点 CA；CA 不提交到仓库。为匹配旧缓存，两个由 `bash` 调用的下载脚本权限设为 0644，内容与 Git 文件一致；公开仓库仍保留原执行权限。没有完成空缓存、无站点 CA 环境的全量联网重建。
+- 最终 Dockerfile 不下载数据集，也不包含模型权重；构建无需访问 Hugging Face 数据集或本地数据镜像。成品 CPU 容器核验 `/opt/grpo/dapo-math-17k.jsonl` 与默认 `/data/dapo-math-17k.jsonl` 均不存在，`PROMPT_DATA=/data/dapo-math-17k.jsonl`。运行时由使用者挂载数据和模型，或通过环境变量覆盖路径。
+
+最终构建证据目录：`/var/tmp/slime-public-r4-3cf36dd4/`，含 `build.log`、`build.exit`、`verify.log`、`verify.exit`、`image-id`；原始日志与站点 CA 不公开。早期包含数据集的打包尝试保留为历史证据，不是此次提交的最终配方。
+
+设备侧已有独立证据：同一真实捕获的两次独立进程 GDN 前后向 CPU 对照通过，前向相对 L2 约 0.294%–0.302%，五项梯度最大约 0.537%；原失败 64 条保存批次单步重放成功，梯度范数 `0.1380375326`。无有限值探针的两轮在线生成、训练及每版 1,026 张量发布通过，观测引擎内部权重版本 1/2/3；两轮奖励、优势与梯度均为零，不能作为学习收益证据。原 Ascend 输出 kernel 的具体编译/执行根因尚未确定。
+
+独立百步作业 `grpo184-cann920-generic-long100-20261207-171201` 仍使用 r3 加等效外部挂载，本次构建没有重启或替换它。18:31 的实测为 **16/100 个完整步**，监控核心指标全部有限，15 步梯度非零，日志和 API 已观测到内部权重版本 17。最近一步 raw reward 为 `0.6875`、grad_norm 为 `0.2164626718`。这只是过程快照；百步验收、与 CANN 9.1 的精度和性能正式对照，以及 r4 成品自身的设备回归仍待完成。
+
+以下章节保留各早期构建和失败轮次的历史记录，不能替代上述最新状态。
+
 ## 基础镜像与构建
 
 - 基础镜像：`quay.io/ascend/cann:9.2.0-950-ubuntu22.04-py3.12`。

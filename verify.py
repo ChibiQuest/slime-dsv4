@@ -51,6 +51,15 @@ from triton.backends.ascend.compiler import AscendBackend
 from triton.backends.nvidia.driver import CudaDriver
 import torch
 assert torch.version.cuda is None and not CudaDriver.is_active(), "CUDA backend misdetected after NPU adaptation"
+import inspect
+from fla.ops.common.backends.triton_ascend.chunk_o import chunk_fwd_o_npu
+output_source = inspect.getsource(chunk_fwd_o_npu)
+assert "from fla.ops.common.chunk_o import chunk_fwd_kernel_o" in output_source
+assert "BK = 32" in output_source and "BV = 32" in output_source
+assert "chunk_fwd_kernel_o_npu[" not in output_source
+graph_source = Path("/opt/sglang-main/python/sglang/srt/hardware_backend/npu/graph_runner/npu_cudagraph_backend.py").read_text()
+assert "        update_future.result()\n        graph.replay()" in graph_source
+print("Packaged generic GDN output and serialized graph update: OK")
 print("CANN, OPP, ATB, Python versions, Slime, FLA and native imports: OK")
 if args.npu:
     import torch

@@ -15,3 +15,5 @@ apply "$site" 950-gdn-split-ub.patch
 apply "$site" 950-fla-conv-dx-ub.patch
 apply "$site" torch-npu-dynamo-seeds.patch
 apply "$site" triton-cuda-build-guard.patch
+apply "$site" 950-gdn-output-generic.patch
+apply /opt/sglang-main sglang-npu-graph-update-serial.patch

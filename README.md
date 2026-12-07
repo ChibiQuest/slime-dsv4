@@ -2,7 +2,7 @@
 
 ## 从公共 CANN 镜像联网重建
 
-[`Dockerfile.online`](Dockerfile.online) 适用于可联网的 Linux arm64 Docker。它从 `quay.io/ascend/cann:9.2.0-950-ubuntu22.04-py3.12` 起步，构建时下载固定的 Git 提交、CANN 9.2.0 对应的 950 wheel、PyTorch/NPU、Triton、训练框架及其他依赖，在容器内重放 PR154 补丁。模型权重在运行时另行挂载。
+[`Dockerfile.online`](Dockerfile.online) 适用于可联网的 Linux arm64 Docker。它从 `quay.io/ascend/cann:9.2.0-950-ubuntu22.04-py3.12` 起步，构建时下载固定的 Git 提交、CANN 9.2.0 对应的 950 wheel、PyTorch/NPU、Triton、训练框架及其他依赖，在容器内重放 PR154 补丁。模型权重和训练数据在运行时另行挂载，构建不下载数据集。
 
 执行以下命令，构建脚本先校验所需输入，再拉取并核验 CANN 基础镜像：
 
@@ -14,7 +14,11 @@ cd slime-dsv4
 bash online/build.sh
 ```
 
-七份项目训练补丁、一份上游 Torch-NPU 兼容修正及一份 Triton CUDA 构建身份修正已随仓库提供。默认构建的 `reference` 阶段会应用这些补丁，并校验十一个关键运行文件。
+当前构建版本为 **r4**。默认 `reference` 阶段应用十一份兼容补丁，并校验十三个关键运行文件；包含已验证的 GDN 通用输出替代和 NPU 图更新串行化，无需再挂载模型工厂、输出替代模块或图源码。构建命令不变，也可指定版本标签：
+
+```bash
+IMAGE_TAG=slime-local:a5-cann920-reference-r4 bash online/build.sh
+```
 
 ```bash
 docker run --rm --runtime runc --network none \
@@ -22,7 +26,9 @@ docker run --rm --runtime runc --network none \
   -v "$PWD/verify.py:/verify.py:ro" slime-local:a5-cann920-reference python3 /verify.py
 ```
 
-构建机需要访问 Quay、Ubuntu apt 源、GitCode、GitHub 及 Release 下载、PyPI、PyTorch CPU wheel 源、Rust 和 crates.io。ARM64 的 `straw-queue 0.1.3` 从源码编译。若组织网络使用 TLS 检查，可将获准随镜像分发的站点 CA 公共证书（`*.crt`）放入 `online/trust/`。Docker 可用 `--build-arg https_proxy --build-arg http_proxy` 传递当前 shell 的代理设置。训练时挂载模型到 `/models/Qwen3.5-35B-A3B`。`reference` 阶段还需访问 Hugging Face，它从固定的公开数据集提交下载 DAPO JSONL 并校验 SHA-256，与 184 的训练文件逐字节对应。[公开 DAPO 数据集](https://huggingface.co/datasets/zhuzilin/dapo-math-17k/tree/2e65612930298bde4c5d58fd97b3f23a483aaff9)
+构建机需要访问 Quay、Ubuntu apt 源、GitCode、GitHub 及 Release 下载、PyPI、PyTorch CPU wheel 源、Rust 和 crates.io。ARM64 的 `straw-queue 0.1.3` 从源码编译。若组织网络使用 TLS 检查，可将获准随镜像分发的站点 CA 公共证书（`*.crt`）放入 `online/trust/`。Docker 可用 `--build-arg https_proxy --build-arg http_proxy` 传递当前 shell 的代理设置。
+
+训练时将模型目录挂载到 `/models/Qwen3.5-35B-A3B`，数据目录挂载到 `/data`。默认 `HF_CHECKPOINT=/models/Qwen3.5-35B-A3B`、`PROMPT_DATA=/data/dapo-math-17k.jsonl`，使用其他容器内路径时可通过 `docker run -e` 覆盖。镜像不包含模型权重或训练数据，构建无需访问 Hugging Face 数据集。
 
 源码与补丁顺序见 [Git 下载脚本](online/sources.sh)，CANN 9.2.0 / Torch 2.13 的 950 wheel ZIP 及 Triton-Ascend wheel 的地址和 SHA-256 见 [发行包下载脚本](online/download.sh)。[联网构建说明及验证范围](online/README.md) 包含网络要求和当前验证状态。
 
@@ -62,10 +68,8 @@ grep -E '^(Version|package_version)=' /usr/local/Ascend/{driver,firmware}/versio
 
 ### 验证范围
 
-CANN 9.2.0 配方的 44 步构建已完成，十个关键运行文件和 DAPO 数据 SHA-256 校验通过。26 个主要包版本、Slime / Bridge / FLA 导入、DeepEP / 950 算子库 / Torch Memory Saver / Triton Ascend 后端加载均通过。基于本轮镜像更新了 Python、Ubuntu 和 CANN 实装清单。
+r4 延续 r3 的固定软件版本、Energon 依赖和 Triton CUDA 身份检查。新增输出路径使用 FLA 通用 Triton kernel，固定 BK/BV=32、num_warps=4，并按 Ascend grid 上限分段启动；其余 Ascend 前后向算子保留。图路径等待 `update_future.result()` 后才调用 `graph.replay()`。两项改动均在 `reference` 阶段写入镜像，`upstream` 阶段不包含这些训练补丁。
 
-释放设备后，NPU 基础前后向和 GDN BF16 小样本的前后向 CPU 对照均通过。首次八卡训练在 Bridge 数据模块导入处发现 Energon 依赖缺失，现已按旧版完成 100 步的环境补齐固定版本，并扩展 verify.py 的深层导入检查。修复后的八卡 100 步训练已重新启动，尚未完成训练验收；构建过程及验证边界见 [验证记录](online/validation.md)。
+作为打包依据，相同输出替代已在两个独立进程中通过真实捕获输入的 GDN 前向及五项梯度 CPU 对照。原失败的 64 条样本完成一次非零梯度优化器步，grad_norm=0.1380375；去掉有限值探针后的两轮在线生成/训练成功退出，128 条样本保存张量全部有限，每版 1,026 个张量完整发布，引擎版本 1→2→3。
 
-Triton 3.6 在 MegatronAdaptor 将 CUDA API 映射到 NPU 后会误判 CUDA 后端激活。r3 增加 CUDA 构建身份检查，独立导入前后对照和 GDN/NPU 预检通过；同配置训练正在验证。串行图更新实验通过外部文件挂载应用，尚未写入公开成品镜像。
-
-最新训练结果（2026-12-07 15:43）：r3 完成首批生成并越过双驱动异常，但 reference log-prob 与反向梯度范数出现 NaN，作业以 1 退出，0 个完整训练步。当前环境尚未通过训练精度验收；正在用保存批次做非有限值定位，不能因构建或小样本预检通过而认定可用于长跑。
+两轮在线奖励、优势和梯度范数均为零，不能据此认定学习收益。独立 100 步长跑在 2026-12-07 18:31 完成 16 步，15 步梯度非零，监控核心指标全部有限，尚未完成百步验收；其运行实例仍使用 r3 镜像加等效外部挂载，本次构建没有重启该实例。新打包输出函数的计算体与已验证替代模块经 AST 一致性核对；图源码与已验证挂载文件逐字节一致。r4 缓存构建和 CPU 导入验证已通过，具体条件及证据见 [验证记录](online/validation.md)；r4 成品的设备回归及长跑精度仍待验证。
