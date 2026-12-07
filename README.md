@@ -1,6 +1,50 @@
 # 昇腾 A5 上的 Qwen3.5 GRPO 环境
 
+## 在新 A5 上离线构建
+
+公开仓库提供构建配方和版本清单。首次部署需从项目交付方取得 **`sglang-main-a5-msb6142ca74-offline-build.tar`** 和对应的 `.sha256` 文件。TAR 含 PR154 基础镜像（已安装 CANN、950 OPP、PyTorch/NPU）、构建 SGLang main 和新版 Bridge 的全部输入、可直接构建的 Dockerfile 以及验证脚本。将两个文件放到目标机同一目录，执行：
+
+```bash
+sha256sum -c sglang-main-a5-msb6142ca74-offline-build.tar.sha256
+mkdir a5-build
+tar -xf sglang-main-a5-msb6142ca74-offline-build.tar -C a5-build
+cd a5-build
+bash build.sh
+```
+
+目标机需要 Linux arm64 Docker。构建脚本核验包内文件、自动导入随包的基础镜像，然后执行 `docker build --pull=false --network none`。解压目录可放在任何位置。有本机驱动、固件、Ascend Docker Runtime 和模型权重后，再执行导入检查与八卡预检。[包内使用说明](portable/README.md)
+
+持有原始交付材料的人可在仓库目录重新制作这个 TAR。下面的变量分别指向 main 基线交付目录和升级后的 Bridge 交付目录。命令只读取构建与启动所需的文件：
+
+```bash
+archive=sglang-main-a5-msb6142ca74-offline-build.tar
+bash build.sh pack "$MAIN" "$BRIDGE" "$archive"
+sha256sum "$archive" > "$archive.sha256"
+```
+
+## 从基础配方构建
+
+要在新机器上直接运行仓库根 Dockerfile，可从交付方取得 **`sglang-main-a5-msb6142ca74-cann-context.tar`** 和对应的 `.sha256`。解压后的目录包含第 10 行所需的两个文件，以及三个阶段的其他本地构建输入。目标机须能获取 CANN 基础镜像并访问 apt / pip 源。
+
+```bash
+sha256sum -c sglang-main-a5-msb6142ca74-cann-context.tar.sha256
+mkdir a5-cann
+tar -xf sglang-main-a5-msb6142ca74-cann-context.tar -C a5-cann
+cd a5-cann
+sha256sum --quiet -c SHA256SUMS && docker build -t slime-local:sglang-main-a5-msb6142ca74 .
+```
+
+交付方按以下命令制作此包。`FOUNDATION` 指向 PR154 原始 `build-context/`。[完整上下文使用说明及基础镜像 ID 检查](portable/README-cann.md)
+
+```bash
+archive=sglang-main-a5-msb6142ca74-cann-context.tar
+bash build.sh pack-cann "$FOUNDATION" "$MAIN" "$BRIDGE" "$archive"
+sha256sum "$archive" > "$archive.sha256"
+```
+
 [Dockerfile](Dockerfile) 从 `quay.io/ascend/cann:9.1.0-950-ubuntu22.04-py3.12` 起步，依次构建 `pr154`、`grpo`、`bridge` 三个阶段。最终环境运行 SGLang main `303484f3`、MindSpeed-Bridge `6142ca74` 和八卡 Qwen3.5-35B-A3B 纯文本 GRPO。已有 PR154 离线交付包的机器可以直接恢复第一阶段，再在断网条件下构建后两阶段。
+
+仓库根 Dockerfile 的第一个 `COPY` 读取 PR154 交付包里的 `artifacts/revisions.json` 和 `artifacts/SHA256SUMS`。直接在只含 Git 文件的目录执行 `docker build .` 会在这里失败。源码构建请使用下文的 `build.sh cann` 准备上下文；上面的便携包已完成这一步所需的基础镜像准备。
 
 ## 先准备宿主机
 
@@ -117,3 +161,9 @@ NUM_ROLLOUTS=1 bash "$MAIN/deploy.sh" train
 在 8 × 950DT 主机上分别执行了 `cann` 和 `offline`。两种构建都成功，两份镜像都通过上述 CPU 检查。逐项比较两份镜像与原训练镜像中的 Python 发行包名称和版本、Ubuntu 软件包名称和版本，结果一致。
 
 CANN 路径命中了已有的 apt / pip 安装层缓存。离线路径使用本机已校验 ID 的 PR154 基础镜像，并关闭构建网络。本次验证范围到镜像构建、软件版本和模块导入，未在重建镜像中重新执行八卡训练。
+
+## 便携包验证（2026-12-07）
+
+完整 CANN 上下文包被解压到空目录，包内 Dockerfile 与仓库原件逐字节一致。验证了三阶段的全部 24 个 `COPY` / `ADD` 源路径表达式都能找到输入；随后用 Docker 禁用缓存实际执行到第 10 行，并检查目标镜像层中的两个文件均非空。此次检查未重新联网下载全部 apt / pip 依赖。
+
+离线包使用同一台 A5 的独立 Docker Engine 验证。开始时镜像、容器和构建缓存均为空，构建器没有外网。自空目录解压 TAR 后，仅执行包内 `bash build.sh` 即完成基础镜像导入和全部 22 步构建。新镜像通过 CANN、950 OPP、ATB、Python 包版本和 Slime、Bridge、FLA 导入检查。此次验证使用 CPU 和宿主驱动库，未运行八卡训练。
