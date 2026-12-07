@@ -48,11 +48,16 @@ import deep_ep
 import sgl_kernel_npu
 import torch_memory_saver
 from triton.backends.ascend.compiler import AscendBackend
+from triton.backends.nvidia.driver import CudaDriver
+import torch
+assert torch.version.cuda is None and not CudaDriver.is_active(), "CUDA backend misdetected after NPU adaptation"
 print("CANN, OPP, ATB, Python versions, Slime, FLA and native imports: OK")
 if args.npu:
     import torch
     import torch_npu
     assert torch.npu.device_count() >= 1
+    from triton.runtime import driver
+    assert type(driver.active).__module__ == "triton.backends.ascend.driver"
     x = torch.tensor([1., 2., 3.], device="npu:0", requires_grad=True)
     (x * x).sum().backward()
     assert x.grad.cpu().tolist() == [2., 4., 6.]

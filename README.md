@@ -14,7 +14,7 @@ cd slime-dsv4
 bash online/build.sh
 ```
 
-七份项目训练补丁及一份上游 Torch-NPU 兼容修正已随仓库提供。默认构建的 `reference` 阶段会应用这些补丁，并校验十个关键运行文件。
+七份项目训练补丁、一份上游 Torch-NPU 兼容修正及一份 Triton CUDA 构建身份修正已随仓库提供。默认构建的 `reference` 阶段会应用这些补丁，并校验十一个关键运行文件。
 
 ```bash
 docker run --rm --runtime runc --network none \
@@ -65,3 +65,5 @@ grep -E '^(Version|package_version)=' /usr/local/Ascend/{driver,firmware}/versio
 CANN 9.2.0 配方的 44 步构建已完成，十个关键运行文件和 DAPO 数据 SHA-256 校验通过。26 个主要包版本、Slime / Bridge / FLA 导入、DeepEP / 950 算子库 / Torch Memory Saver / Triton Ascend 后端加载均通过。基于本轮镜像更新了 Python、Ubuntu 和 CANN 实装清单。
 
 释放设备后，NPU 基础前后向和 GDN BF16 小样本的前后向 CPU 对照均通过。首次八卡训练在 Bridge 数据模块导入处发现 Energon 依赖缺失，现已按旧版完成 100 步的环境补齐固定版本，并扩展 verify.py 的深层导入检查。修复后的八卡 100 步训练已重新启动，尚未完成训练验收；构建过程及验证边界见 [验证记录](online/validation.md)。
+
+Triton 3.6 在 MegatronAdaptor 将 CUDA API 映射到 NPU 后会误判 CUDA 后端激活。r3 增加 CUDA 构建身份检查，独立导入前后对照和 GDN/NPU 预检通过；同配置训练正在验证。串行图更新实验通过外部文件挂载应用，尚未写入公开成品镜像。

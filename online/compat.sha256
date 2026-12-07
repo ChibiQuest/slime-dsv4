@@ -6,3 +6,4 @@ a6806d7e105b28a2a1374d1c9e27dacbcd89359b21515526e07862cf2a2c74ac  online/compat/
 32b2c0397b5d6efd476cedeeab614b428066878d2257edfe4c7c92df778eba6f  online/compat/megatron-pp.patch
 165b0bae2c00f058a5f93b7a844ad56880baf0d896bf3bb7f62f583ba1153968  online/compat/slime-main-sync.patch
 346f58f428b35bf693510903d4f91cfdc2b9ab63c8823385d9173b086d576288  online/compat/torch-npu-dynamo-seeds.patch
+e4174dda72da1c9298573f97668d4528090a580b57c8643b7351340dea7213d8  online/compat/triton-cuda-build-guard.patch

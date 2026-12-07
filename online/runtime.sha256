@@ -8,3 +8,4 @@ c00fe44ff8a296ef35ef3b5913d75b533b6318edbbec508a8bee773d663a4776  /workspace/Meg
 304c6f7c6335974bb3c87e546377a5ab9955558a6e0545300e7edb602e0e1b63  /usr/local/python3.12.15/lib/python3.12/site-packages/sgl_kernel_npu/fla/utils.py
 180b3200d6cadc883e910ed45048ba697d63392f48cf5dde87280f3785b7891d  /usr/local/python3.12.15/lib/python3.12/site-packages/fla/modules/backends/triton_ascend/causal_conv1d.py
 8c0363d133399ac4df987e733fff476be8ee9e150cea5d07f1b23f5ea32cd8b0  /usr/local/python3.12.15/lib/python3.12/site-packages/torch_npu/dynamo/trace_rule.py
+877ddf7ac9e1f8eb6a416c1f964ee960d79d3f3b4c399133ffa559ace6590180  /usr/local/python3.12.15/lib/python3.12/site-packages/triton/backends/nvidia/driver.py

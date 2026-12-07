@@ -14,3 +14,4 @@ apply /opt/grpo/slime slime-main-sync.patch
 apply "$site" 950-gdn-split-ub.patch
 apply "$site" 950-fla-conv-dx-ub.patch
 apply "$site" torch-npu-dynamo-seeds.patch
+apply "$site" triton-cuda-build-guard.patch

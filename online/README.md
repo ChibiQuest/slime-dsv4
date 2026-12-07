@@ -14,7 +14,7 @@ bash online/build.sh
 
 构建网络需要访问 Quay、Ubuntu ports apt、GitHub、GitCode、GitHub Releases、PyPI、PyTorch CPU wheel 源、Rust、crates.io 和 Hugging Face。Docker daemon 的拉取代理与构建容器的代理分别配置。脚本可传递当前 shell 的标准代理环境变量，凭据无需写入仓库。组织网络的 CA 公共证书可放入 `online/trust/*.crt`，这些文件被 Git 忽略，并会安装进构建镜像。
 
-训练阶段的八份补丁清单见 [compat/README.md](compat/README.md)。构建入口校验补丁 SHA-256，应用补丁后校验十个关键运行文件。DAPO JSONL 从公开数据集固定提交下载，SHA-256 为 `cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6`。Qwen3.5 模型权重由部署方挂载，宿主驱动、固件和 Ascend Docker Runtime 按根目录说明安装。
+训练阶段的九份补丁清单见 [compat/README.md](compat/README.md)。构建入口校验补丁 SHA-256，应用补丁后校验十一个关键运行文件。DAPO JSONL 从公开数据集固定提交下载，SHA-256 为 `cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6`。Qwen3.5 模型权重由部署方挂载，宿主驱动、固件和 Ascend Docker Runtime 按根目录说明安装。
 
 构建后的 CPU 导入检查：
 
@@ -30,3 +30,5 @@ docker run --rm --runtime runc --network none \
 新配套为 PyTorch 2.13.0、torch-npu 2.13.0、Triton 3.6.0、Triton-Ascend 3.6.0+dev20261105160244、MemFabric 1.5.0.dev20261127。950 算子发行包为 2026.11.0.post18 的 CANN 9.2.0 / Torch 2.13 构建，保持与指定 SGLang 提交匹配。
 
 CANN 基础镜像提供 CANN、Ubuntu 和 Python，未预装 PyTorch、torch-npu、Triton 或 SGLang；这些组件由 Dockerfile 安装。构建 MemFabric 时先加载 CANN 环境，并仅在该安装命令中设置 `TORCH_DEVICE_BACKEND_AUTOLOAD=0`，使 ABI 探测无需挂载宿主驱动；训练运行不继承此设置。
+
+Triton CUDA 后端另加 `torch.version.cuda` 构建身份校验，防止训练适配层把 `torch.cuda.is_available()` 映射到 NPU 后误激活 CUDA 后端。该修复已纳入 reference 阶段补丁及运行文件哈希。

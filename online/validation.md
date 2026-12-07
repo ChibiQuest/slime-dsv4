@@ -53,3 +53,18 @@ MemFabric 1.5.0.dev20261127 的安装器通过子进程导入 Torch 检测 ABI�
 MindSpeed-Ops 导入会提示未生成 mindspeed_ops_C，无设备 CPU 检查不能证明所有 NPU 原生算子可用。宿主驱动仍为 25.1.rc3.1，未升级 HDK；已有 NPU/GDN 结果只证明此次预检通过。`pip check` 仍报告上游 Bridge/MindSpeed 对 Transformers、Triton、NumPy 等历史依赖的版本约束差异，不将本环境表述为全部元数据约束兼容。文本 GRPO 的实际兼容性需以后续训练为准。
 
 原始服务器日志目录：`/var/tmp/slime-a5-cann92.lYZadxzX/`，最终构建日志 `build920-r3.log`，版本与导入日志 `verify920.log`、`native920.log`，训练 CLI 日志 `cli920.log`。日志未包含在公开仓库。
+
+## r3：Triton 后端误判修复与新训练轮次
+
+2026-12-07 15:25 核验，串行图诊断 `grpo184-cann920-graphserial-20261207-145833` 已于 15:09 退出，退出码 1。完成首批 rollout 后，reference 路径报 Triton 同时激活 NPUDriver 和 CudaDriver，尚无完整训练步。该轮首批平均长度 3821.734375，rollout 吞吐 625.596013 tokens/GPU/s，只是一个批次结果。
+
+单卡相同导入顺序对照确认：导入 MegatronAdaptor 前，`torch.cuda.is_available()` 为 false，激活后端只有 Ascend；导入后该函数来自 `torch_npu.npu`，返回 true，Torch 自身 `torch.version.cuda` 仍为 None，导致 Triton NVIDIA 驱动被误激活。r3 在 NVIDIA `is_active()` 中增加 Torch CUDA 构建身份条件，保留训练需要的 NPU API 映射。修复后导入前后均只有 Ascend，实际选中 `triton.backends.ascend.driver`，对照退出码 0。
+
+- 最小补丁：`online/compat/triton-cuda-build-guard.patch`。reference 阶段累计九份兼容补丁和十一个运行文件哈希。
+- 训练增量镜像：`slime-local:a5-cann920-reference-r3`，ID `sha256:9b3167cb55ad32bc76c4e9c96d1bf8c63b36110906c5bb74e11571de0805b7f0`，基于 r2；未覆盖旧镜像。
+- 同一修复的公开配方缓存构建：`slime-local:a5-cann920-public-r3`，ID `sha256:1ce5dc45a8865bee23ac92a87615ccc942d6b5889e1ce5a69997086ff93ceefb`。44 步完成，十一个运行文件及 DAPO 校验通过，退出码 0。
+- 构建日志：`/var/tmp/slime-a5-cann92.lYZadxzX/build920-public-r3.log`。扩展校验日志：同目录 `verify-public-r3.log`。
+- r3 深层导入、单卡 NPU、驱动选择及 GDN BF16 前后向预检通过，退出码 0；随后启动新八卡 100 步作业 `grpo184-cann920-tritonfix-20261207-152942`。
+- r3 预检输出相对 L2 为 0.0030427489，最终状态相对 L2 为 0.0023366348，最大梯度相对 L2 为 0.0041957190；仍只是一组小样本。
+
+新作业目录位于 `/srv/sglang-main-a5-cann920-20261207/runs/`。沿用上一轮 inside.sh、模型、数据、种子和训练参数，并保留其串行图更新文件挂载，因此相对上一轮只增加驱动防误判修复。串行图补丁仍是外部诊断挂载，未写入上述 r3 镜像或公开配方。`preflight.log`、`driver.log`、`live-metrics.json` 和 `monitor-status.json` 记录进度。训练首步、后续同步和 100 步仍待验收。
