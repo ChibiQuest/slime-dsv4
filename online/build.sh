@@ -2,20 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-target=${1:-reference}
-[[ $# -le 1 && ( $target == reference || $target == upstream ) ]] || {
-    echo 'Usage: bash online/build.sh [reference|upstream]' >&2
-    exit 2
-}
-for input in Dockerfile.online online/sources.sh online/download.sh online/constraints.txt checksums/bridge-package.sha256 patches/slime-bridge-args.patch patches/qwen35-gdn-fla.patch; do
+[[ $# == 0 ]] || { echo 'Usage: bash online/build.sh' >&2; exit 2; }
+target=reference
+for input in Dockerfile.online online/sources.sh online/download.sh online/constraints.txt checksums/bridge-package.sha256 patches/sha256sums online/runtime.sha256; do
     [[ -s $input ]] || { echo "Missing build input: $input" >&2; exit 1; }
 done
-if [[ $target == reference ]]; then
-    sha256sum --quiet -c online/compat.sha256
-    [[ -s online/runtime.sha256 && -s online/apply-training.sh ]] || {
-        echo 'Missing training verification inputs' >&2; exit 1;
-    }
-fi
+sha256sum --quiet -c patches/sha256sums
 if [[ ${CHECK_ONLY:-0} == 1 ]]; then echo "Build inputs verified: $target"; exit 0; fi
 
 platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')

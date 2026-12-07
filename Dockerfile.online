@@ -12,7 +12,7 @@ RUN test "$(uname -m)" = aarch64 && python3 -c 'import sys; assert sys.version_i
 
 COPY online/constraints.txt /opt/slime-a5-build/constraints.txt
 ENV PIP_CONSTRAINT=/opt/slime-a5-build/constraints.txt
-# Match the historical archive's version before any Megatron metadata is generated.
+# Keep the pinned package version when generating Megatron metadata.
 ENV NO_VCS_VERSION=1
 RUN python3 -m pip install --upgrade pip 'setuptools==80.10.2' 'wheel==0.45.1' packaging && \
     python3 -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cpu && \
@@ -80,9 +80,9 @@ RUN set -eu; cd /workspace; mv MindSpeed-Bridge MindSpeed-Bridge-pr154; mv bridg
       braceexpand==0.1.7 filetype==1.2.0 mfusepy==3.2.0 rapidyaml==0.15.2 \
       s3fs==2026.9.0 webdataset==1.0.2 aiobotocore==3.10.0 botocore==1.43.117 \
       python-dateutil==2.9.0.post0 tzdata==2025.3 wcmatch==10.2.1
-COPY patches/ /opt/slime-a5-build/bridge-patches/
-RUN cd /opt/grpo/slime && patch --batch --forward --fuzz=0 -p1 < /opt/slime-a5-build/bridge-patches/slime-bridge-args.patch && \
-    patch --batch --forward --fuzz=0 -p1 < /opt/slime-a5-build/bridge-patches/qwen35-gdn-fla.patch && \
+COPY patches/ /opt/slime-a5-build/patches/
+RUN cd /opt/slime-a5-build && sha256sum -c patches/sha256sums && \
+    cd /opt/grpo/slime && patch --batch --forward --fuzz=0 -p1 < /opt/slime-a5-build/patches/cann920-bridge.patch && \
     echo 'a8ded687e62746d57f7e28665e4c2ddfbb15fe1c62d7b529bbef580d4594a9e3  slime/backends/megatron_utils/mindspeed_bridge.py' | sha256sum -c - && \
     echo 'd37d7b24f14086c6cc0f9e2cad83235acf4da42a4d321ede80dd972006f0800a  slime_plugins/models/mindspeed_bridge/qwen35_vl.py' | sha256sum -c -
 # Rust was only required to build the ARM64 straw wheel.
@@ -103,10 +103,8 @@ CMD ["/bin/bash"]
 FROM upstream AS reference
 LABEL org.opencontainers.image.version="a5-cann920-r4"
 # Include the validated GDN output launcher and serialized NPU graph update.
-COPY online/compat/ /opt/slime-a5-build/training-patches/
-COPY online/apply-training.sh /opt/slime-a5-build/
 COPY online/runtime.sha256 /opt/slime-a5-build/
-RUN bash /opt/slime-a5-build/apply-training.sh /opt/slime-a5-build/training-patches && \
+RUN patch --batch --forward --fuzz=0 -p1 -d / -i /opt/slime-a5-build/patches/cann920-runtime.patch && \
     sha256sum -c /opt/slime-a5-build/runtime.sha256
 ENV SGLANG_NPU_DISABLE_ACL_FORMAT_WEIGHT=1
 

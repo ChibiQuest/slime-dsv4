@@ -1,0 +1,502 @@
+--- a/workspace/Megatron-LM/megatron/core/pipeline_parallel/p2p_communication.py
++++ b/workspace/Megatron-LM/megatron/core/pipeline_parallel/p2p_communication.py
+@@ -202,25 +202,29 @@
+             (recv_prev_shape, recv_next_shape)
+         """
+         config = self.config
++        get_shape_group = getattr(config, "get_pipeline_shape_exchange_group", None)
++        use_cpu_shapes = get_shape_group is not None and not config.use_ring_exchange_p2p
++        shape_group = get_shape_group() if use_cpu_shapes else self.pp_group
++        shape_device = "cpu" if use_cpu_shapes else torch.cuda.current_device()
+         recv_prev_shape_tensor = None
+         recv_next_shape_tensor = None
+         send_prev_shape_tensor = None
+         send_next_shape_tensor = None
+         if recv_prev:
+             recv_prev_shape_tensor = torch.empty(
+-                (3,), device=torch.cuda.current_device(), dtype=torch.int64
++                (3,), device=shape_device, dtype=torch.int64
+             )
+         if recv_next:
+             recv_next_shape_tensor = torch.empty(
+-                (3,), device=torch.cuda.current_device(), dtype=torch.int64
++                (3,), device=shape_device, dtype=torch.int64
+             )
+         if tensor_send_prev is not None:
+             send_prev_shape_tensor = torch.tensor(
+-                tensor_send_prev.size(), device=torch.cuda.current_device(), dtype=torch.int64
++                tensor_send_prev.size(), device=shape_device, dtype=torch.int64
+             )
+         if tensor_send_next is not None:
+             send_next_shape_tensor = torch.tensor(
+-                tensor_send_next.size(), device=torch.cuda.current_device(), dtype=torch.int64
++                tensor_send_next.size(), device=shape_device, dtype=torch.int64
+             )
+ 
+         if config.use_ring_exchange_p2p:
+@@ -235,22 +239,22 @@
+             ops = []
+             if send_prev_shape_tensor is not None:
+                 send_prev_op = torch.distributed.P2POp(
+-                    torch.distributed.isend, send_prev_shape_tensor, self.prev_rank, self.pp_group
++                    torch.distributed.isend, send_prev_shape_tensor, self.prev_rank, shape_group
+                 )
+                 ops.append(send_prev_op)
+             if recv_prev_shape_tensor is not None:
+                 recv_prev_op = torch.distributed.P2POp(
+-                    torch.distributed.irecv, recv_prev_shape_tensor, self.prev_rank, self.pp_group
++                    torch.distributed.irecv, recv_prev_shape_tensor, self.prev_rank, shape_group
+                 )
+                 ops.append(recv_prev_op)
+             if send_next_shape_tensor is not None:
+                 send_next_op = torch.distributed.P2POp(
+-                    torch.distributed.isend, send_next_shape_tensor, self.next_rank, self.pp_group
++                    torch.distributed.isend, send_next_shape_tensor, self.next_rank, shape_group
+                 )
+                 ops.append(send_next_op)
+             if recv_next_shape_tensor is not None:
+                 recv_next_op = torch.distributed.P2POp(
+-                    torch.distributed.irecv, recv_next_shape_tensor, self.next_rank, self.pp_group
++                    torch.distributed.irecv, recv_next_shape_tensor, self.next_rank, shape_group
+                 )
+                 ops.append(recv_next_op)
+             if len(ops) > 0:
+@@ -258,9 +262,9 @@
+                 for req in reqs:
+                     req.wait()
+ 
+-            # To protect against race condition when using batch_isend_irecv().
+-            # should take this out once the bug with batch_isend_irecv is resolved.
+-            torch.cuda.synchronize()
++            if not use_cpu_shapes:
++                # Protect against races in the accelerator batch_isend_irecv path.
++                torch.cuda.synchronize()
+ 
+         recv_prev_shape = [0, 0, 0]
+         if recv_prev_shape_tensor is not None:
+--- a/workspace/MegatronAdaptor/megatron_adaptor/patches/megatron/megatron_basic.py
++++ b/workspace/MegatronAdaptor/megatron_adaptor/patches/megatron/megatron_basic.py
+@@ -164,6 +164,7 @@
+             return ScaledSoftmax.apply(input_, scale)
+ 
+ 
++@staticmethod
+ def preload_tensors(write_buckets, non_blocking=True):
+     """Stage to-be-written tensors into host memory during async checkpoint save.
+ 
+diff --git a/workspace/Megatron-Bridge/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py b/workspace/Megatron-Bridge/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
+index 811d0b605..c9cefa195 100644
+--- a/workspace/Megatron-Bridge/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
++++ b/workspace/Megatron-Bridge/src/megatron/bridge/models/qwen3_asr/hf_qwen3_asr/__init__.py
+@@ -35,6 +35,6 @@ from .modeling_qwen3_asr import Qwen3ASRAudioEncoder, Qwen3ASRForConditionalGene
+ from .processing_qwen3_asr import Qwen3ASRProcessor
+ 
+ 
+-AutoConfig.register("qwen3_asr", Qwen3ASRConfig)
+-AutoModel.register(Qwen3ASRConfig, Qwen3ASRForConditionalGeneration)
+-AutoProcessor.register(Qwen3ASRConfig, Qwen3ASRProcessor)
++AutoConfig.register("qwen3_asr", Qwen3ASRConfig, exist_ok=True)
++AutoModel.register(Qwen3ASRConfig, Qwen3ASRForConditionalGeneration, exist_ok=True)
++AutoProcessor.register(Qwen3ASRConfig, Qwen3ASRProcessor, exist_ok=True)
+--- a/workspace/slime-ascend/slime/slime/utils/tensor_backper.py
++++ b/workspace/slime-ascend/slime/slime/utils/tensor_backper.py
+@@ -25,8 +25,9 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             if name not in backup_dict:
+-                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=True)
+-            backup_dict[name].copy_(param.detach(), non_blocking=True)
++                # A full model snapshot can exceed the host pinned-memory budget on A5.
++                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=False)
++            backup_dict[name].copy_(param.detach())
+         accelerator.synchronize()
+ 
+     @torch.no_grad()
+@@ -34,5 +35,5 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             assert name in backup_dict
+-            param.copy_(backup_dict[name], non_blocking=True)
++            param.copy_(backup_dict[name])
+         accelerator.synchronize()
+--- a/opt/grpo/slime/slime/utils/tensor_backper.py
++++ b/opt/grpo/slime/slime/utils/tensor_backper.py
+@@ -25,8 +25,9 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             if name not in backup_dict:
+-                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=True)
+-            backup_dict[name].copy_(param.detach(), non_blocking=True)
++                # A full model snapshot can exceed the host pinned-memory budget on A5.
++                backup_dict[name] = torch.empty_like(param, device=torch.device("cpu"), pin_memory=False)
++            backup_dict[name].copy_(param.detach())
+         accelerator.synchronize()
+ 
+     @torch.no_grad()
+@@ -34,5 +35,5 @@
+         backup_dict = self._backups[tag]
+         for name, param in self._source_getter():
+             assert name in backup_dict
+-            param.copy_(backup_dict[name], non_blocking=True)
++            param.copy_(backup_dict[name])
+         accelerator.synchronize()
+--- a/opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_distributed.py
++++ b/opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_distributed.py
+@@ -128,12 +128,7 @@
+                 ray.get([engine.flush_cache.remote() for engine in self.rollout_engines])
+ 
+             # int4/fp4 pre_process
+-            if self.quantization_config and self.quantization_config["quant_method"] in ["compressed-tensors"]:
+-                post_process_weights(
+-                    restore_weights_before_load=True,
+-                    post_process_quantization=False,
+-                    rollout_engines=self.rollout_engines,
+-                )
++            ray.get([engine.begin_weight_update.remote() for engine in self.rollout_engines])
+         dist.barrier(group=get_gloo_group())
+ 
+         pbar = tqdm(desc=f"[{self._group_name}] Update weights", total=0) if self._is_pp_src_rank else None
+@@ -141,12 +136,7 @@
+ 
+         if dist.get_rank() == 0:
+             # int4/fp4 post_process
+-            if self.quantization_config and self.quantization_config["quant_method"] in ["compressed-tensors"]:
+-                post_process_weights(
+-                    restore_weights_before_load=False,
+-                    post_process_quantization=True,
+-                    rollout_engines=self.rollout_engines,
+-                )
++            ray.get([engine.end_weight_update.remote() for engine in self.rollout_engines])
+             ray.get([engine.continue_generation.remote() for engine in self.rollout_engines])
+         dist.barrier(group=get_gloo_group())
+ 
+--- a/opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_tensor.py
++++ b/opt/grpo/slime/slime/backends/megatron_utils/update_weight/update_weight_from_tensor.py
+@@ -302,12 +302,7 @@
+             )
+             if flush_cache:
+                 ray.get([engine.flush_cache.remote() for engine in self.rollout_engines])
+-            if self.quantization_config and self.quantization_config["quant_method"] in ["compressed-tensors"]:
+-                post_process_weights(
+-                    restore_weights_before_load=True,
+-                    post_process_quantization=False,
+-                    rollout_engines=self.rollout_engines,
+-                )
++            ray.get([engine.begin_weight_update.remote() for engine in self.rollout_engines])
+         dist.barrier(group=get_gloo_group())
+ 
+         megatron_local_weights = self.weights_getter()
+@@ -340,12 +335,7 @@
+ 
+         # int4/fp4 post_process
+         if self.rank == 0:
+-            if self.quantization_config and self.quantization_config["quant_method"] in ["compressed-tensors"]:
+-                post_process_weights(
+-                    restore_weights_before_load=False,
+-                    post_process_quantization=True,
+-                    rollout_engines=self.rollout_engines,
+-                )
++            ray.get([engine.end_weight_update.remote() for engine in self.rollout_engines])
+             ray.get([engine.continue_generation.remote() for engine in self.rollout_engines])
+         dist.barrier(group=get_gloo_group())
+ 
+--- a/opt/grpo/slime/slime/backends/sglang_utils/sglang_engine.py
++++ b/opt/grpo/slime/slime/backends/sglang_utils/sglang_engine.py
+@@ -145,6 +145,7 @@
+         self.base_gpu_id = base_gpu_id
+         self.sglang_overrides = sglang_overrides or {}
+         self.num_gpus_per_engine = num_gpus_per_engine
++        self._control_headers = {}
+         self._weight_update_groups = set()
+ 
+     def init(
+@@ -215,6 +216,10 @@
+         self._register_to_router(expect_server_args)
+ 
+     def _init_normal(self, server_args_dict):
++        import secrets
++        token = server_args_dict.get("admin_api_key") or secrets.token_urlsafe(32)
++        server_args_dict["admin_api_key"] = token
++        self._control_headers = {"Authorization": f"Bearer {token}"}
+         server_args_dict["json_model_override_args"] = sglang_model_config_overrides(
+             server_args_dict["model_path"], server_args_dict.get("json_model_override_args", "{}")
+         )
+@@ -270,7 +275,7 @@
+             return
+ 
+         url = f"http://{self.server_host}:{self.server_port}/{endpoint}"
+-        response = requests.post(url, json=payload or {}, timeout=timeout)
++        response = requests.post(url, json=payload or {}, timeout=timeout, headers=self._control_headers)
+         try:
+             response.raise_for_status()
+         except requests.exceptions.HTTPError as e:
+@@ -332,7 +337,7 @@
+         # flush cache will not return status_code 200 when there are pending requests
+         for _ in range(60):
+             try:
+-                response = requests.get(f"http://{self.server_host}:{self.server_port}/flush_cache")
++                response = requests.get(f"http://{self.server_host}:{self.server_port}/flush_cache", headers=self._control_headers)
+                 if response.status_code == 200:
+                     break
+                 logger.info(f"Error flushing cache: HTTP {response.status_code} {response.text!r}")
+@@ -374,7 +379,7 @@
+     def get_weight_version(self):
+         if self.node_rank != 0:
+             return
+-        url = f"http://{self.server_host}:{self.server_port}/get_weight_version"
++        url = f"http://{self.server_host}:{self.server_port}/model_info"
+         response = requests.get(url, timeout=self.args.rollout_health_check_timeout)
+         response.raise_for_status()
+         return response.json()["weight_version"]
+@@ -502,16 +507,22 @@
+     def pause_generation(self, mode: str = "abort"):
+         if self.node_rank != 0:
+             return
+-        response = requests.post(f"http://{self.server_host}:{self.server_port}/pause_generation", json={"mode": mode})
++        response = requests.post(f"http://{self.server_host}:{self.server_port}/pause_generation", headers=self._control_headers, json={"mode": mode})
+         response.raise_for_status()
+         return response
+ 
+     def continue_generation(self):
+         if self.node_rank != 0:
+             return
+-        response = requests.post(f"http://{self.server_host}:{self.server_port}/continue_generation", json={})
++        response = requests.post(f"http://{self.server_host}:{self.server_port}/continue_generation", headers=self._control_headers, json={})
+         response.raise_for_status()
+         return response
++
++    def begin_weight_update(self):
++        return self._make_request("begin_weight_update", {"selector": "all"})
++
++    def end_weight_update(self):
++        return self._make_request("end_weight_update")
+ 
+     def post_process_weights(
+         self,
+@@ -566,7 +577,7 @@
+     def stop_profile(self):
+         if self.node_rank != 0:
+             return
+-        response = requests.post(f"http://{self.server_host}:{self.server_port}/stop_profile", json={})
++        response = requests.post(f"http://{self.server_host}:{self.server_port}/stop_profile", headers=self._control_headers, json={})
+         response.raise_for_status()
+         return response
+ 
+--- a/usr/local/python3.12.15/lib/python3.12/site-packages/sgl_kernel_npu/fla/utils.py
++++ b/usr/local/python3.12.15/lib/python3.12/site-packages/sgl_kernel_npu/fla/utils.py
+@@ -635,11 +635,12 @@
+ 
+     target_elements_per_iter = (ub_size_bytes * 0.4) // dtype_size
+     rows_per_iter = max(1, int(target_elements_per_iter // block_size_col))
+     rows_per_iter = triton.next_power_of_2(rows_per_iter)
+-    rows_per_iter = min(rows_per_iter, MAX_ROWS_PER_ITER)
++    # Keep the contiguous split within the Ascend 950 vector core's UB.
++    rows_per_iter = min(rows_per_iter, 16)
+ 
+     rows_per_vec = triton.cdiv(total_rows, grid_size)
+     rows_per_vec = max(rows_per_vec, rows_per_iter)
+ 
+     grid = (grid_size,)
+     fused_qkvzba_split_reshape_cat_contiguous_kernel[grid](
+--- a/usr/local/python3.12.15/lib/python3.12/site-packages/fla/modules/backends/triton_ascend/causal_conv1d.py
++++ b/usr/local/python3.12.15/lib/python3.12/site-packages/fla/modules/backends/triton_ascend/causal_conv1d.py
+@@ -564,13 +564,17 @@
+             BD = min(16, max(8, triton.next_power_of_2(D)))
+         else:
+             BD, BT = _npu_tile_config(T, BT, D, dy.dtype, None)
++    # Ascend 950 has 248 KiB of vector UB. The BF16 512 x 32 dx tile exceeds it.
++    tile_budget = 8192
++    BT = min(BT, tile_budget // BD)
+     if cu_seqlens is not None:
+         chunk_indices = prepare_chunk_indices(cu_seqlens, BT, cu_seqlens_cpu=cu_seqlens_cpu)
+         NT = len(chunk_indices)
+     else:
+         chunk_indices = None
+         NT = triton.cdiv(T, BT)
+-    BD = _clamp_bd_for_grid(B, NT, D, BD)
++    # The chunked launch below also handles grids that cannot grow BD within this budget.
++    BD = min(_clamp_bd_for_grid(B, NT, D, BD), tile_budget // BT)
+     BW = triton.next_power_of_2(W)
+ 
+     stride_dy_n, stride_dy_t, stride_dy_d = dy.stride()
+--- a/usr/local/python3.12.15/lib/python3.12/site-packages/torch_npu/dynamo/trace_rule.py
++++ b/usr/local/python3.12.15/lib/python3.12/site-packages/torch_npu/dynamo/trace_rule.py
+@@ -36,8 +36,6 @@
+         "torch.npu.memory.reset_peak_memory_stats",
+         "torch.npu.memory.get_per_process_memory_fraction",
+         "torch.npu.memory.set_per_process_memory_fraction",
+-        "torch.npu.random.manual_seed_all",
+-        "torch.npu.random.manual_seed",
+         "torch.npu.random.seed_all",
+         "torch.npu.random.seed",
+         "torch.npu.set_sync_debug_mode",
+@@ -85,6 +83,8 @@
+ 
+ skip_functions_npu = dict.fromkeys(
+     [
++        "torch.npu.random.manual_seed_all",
++        "torch.npu.random.manual_seed",
+         "torch.npu.set_device",
+     ],
+     SkipFunctionVariable
+--- a/usr/local/python3.12.15/lib/python3.12/site-packages/triton/backends/nvidia/driver.py
++++ b/usr/local/python3.12.15/lib/python3.12/site-packages/triton/backends/nvidia/driver.py
+@@ -740,7 +740,7 @@
+     def is_active():
+         try:
+             import torch
+-            return torch.cuda.is_available() and (torch.version.hip is None)
++            return (torch.version.cuda is not None) and torch.cuda.is_available() and (torch.version.hip is None)
+         except ImportError:
+             return False
+ 
+--- a/usr/local/python3.12.15/lib/python3.12/site-packages/fla/ops/common/backends/triton_ascend/chunk_o.py
++++ b/usr/local/python3.12.15/lib/python3.12/site-packages/fla/ops/common/backends/triton_ascend/chunk_o.py
+@@ -238,70 +238,75 @@
+         tl.store(p_o, b_o.to(p_o.dtype.element_ty), boundary_check=(0, 1))
+ 
+ 
+-@input_guard
+-def chunk_fwd_o_npu(
+-    q: torch.Tensor,
+-    k: torch.Tensor,
+-    v: torch.Tensor,
+-    h: torch.Tensor,
+-    g: torch.Tensor | None = None,
+-    g_gamma: torch.Tensor | None = None,
+-    scale: float | None = None,
+-    state_v_first: bool = False,
+-    cu_seqlens: torch.LongTensor | None = None,
+-    chunk_size: int = 64,
+-    chunk_indices: torch.LongTensor | None = None,
+-) -> torch.Tensor:
+-    B, T, H, K, V, HV = *q.shape, v.shape[-1], v.shape[2]
++# Use the validated generic forward launcher; retain Ascend backward kernels.
++def chunk_fwd_o_npu(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, h: torch.Tensor, g: torch.Tensor | None=None, g_gamma: torch.Tensor | None=None, scale: float | None=None, state_v_first: bool=False, cu_seqlens: torch.LongTensor | None=None, chunk_size: int=64, chunk_indices: torch.LongTensor | None=None) -> torch.Tensor:
++    from triton.runtime.jit import JITFunction
++    from fla.ops.common.chunk_o import chunk_fwd_kernel_o
++    from fla.utils.ascend_ub_manager import ASCEND_MAX_GRID_DIM
++    B, T, H, K = q.shape
++    HV, V = v.shape[2:]
+     BT = chunk_size
++    BV = 32
++    BK = 32
+     if scale is None:
+-        scale = k.shape[-1] ** -0.5
+-
+-    o = torch.empty_like(v)
++        scale = K ** (-0.5)
++    q = q.contiguous()
++    k = k.contiguous()
++    v = v.contiguous()
++    h = h.contiguous()
++    if g is not None:
++        g = g.contiguous()
+     if cu_seqlens is None:
+-        N, chunk_offsets = B, None
+-        NT = triton.cdiv(T, BT)
+-        total_chunks = N * NT
+-    else:
+-        N, chunk_offsets = (
+-            len(cu_seqlens) - 1,
+-            prepare_chunk_offsets(cu_seqlens, BT),
++        cu_seqlens = torch.arange(B + 1, device=q.device, dtype=torch.int64) * T
++        q = q.reshape(1, B * T, H, K)
++        k = k.reshape(1, B * T, H, K)
++        v = v.reshape(1, B * T, HV, V)
++        if g is not None:
++            g = g.reshape(1, B * T, HV)
++        h = h.reshape(1, -1, *h.shape[2:])
++        chunk_indices = None
++    elif B != 1:
++        raise ValueError('varlen expects B=1')
++    if chunk_indices is None:
++        chunk_indices = prepare_chunk_indices(cu_seqlens, BT)
++    n_chunks = chunk_indices.shape[0]
++    nv = triton.cdiv(V, BV)
++    base = nv * HV
++    if base > ASCEND_MAX_GRID_DIM:
++        raise ValueError('value/head grid exceeds Ascend launch limit')
++    step = max(1, ASCEND_MAX_GRID_DIM // base)
++    out = torch.empty_like(v)
++    kernel = chunk_fwd_kernel_o
++    while not isinstance(kernel, JITFunction):
++        kernel = kernel.fn
++    for start in range(0, n_chunks, step):
++        count = min(step, n_chunks - start)
++        kernel[nv, count, HV](
++            q=q,
++            k=k,
++            v=v,
++            h=h[:, start:],
++            g=g,
++            g_gamma=g_gamma,
++            o=out,
++            cu_seqlens=cu_seqlens,
++            chunk_indices=chunk_indices[start:start + count],
++            scale=scale,
++            T=q.shape[1],
++            H=H,
++            HV=HV,
++            K=K,
++            V=V,
++            BT=BT,
++            BK=BK,
++            BV=BV,
++            USE_G=g is not None,
++            USE_G_GAMMA=g_gamma is not None,
++            STATE_V_FIRST=state_v_first,
++            IS_VARLEN=True,
++            num_warps=4,
+         )
+-        # chunk_offsets[-1] stores the cumulative total chunks across all batches
+-        total_chunks = chunk_offsets[-1].item()
+-
+-    BV = 128
+-    NV = triton.cdiv(V, BV)
+-    num_core = get_npu_properties()["num_aicore"]
+-    task_num = NV * HV * total_chunks
+-
+-    if g is not None:
+-        g = g.transpose(1, 2).contiguous()
+-    chunk_fwd_kernel_o_npu[(num_core,)](
+-        q=q,
+-        k=k,
+-        v=v,
+-        h=h,
+-        g=g,
+-        g_gamma=g_gamma,
+-        o=o,
+-        cu_seqlens=cu_seqlens,
+-        chunk_offsets=chunk_offsets,
+-        scale=scale,
+-        T=T,
+-        H=H,
+-        HV=HV,
+-        K=K,
+-        V=V,
+-        N=N,
+-        total_chunks=total_chunks,
+-        task_num=task_num,
+-        num_core=num_core,
+-        BT=BT,
+-        BV=BV,
+-        STATE_V_FIRST=state_v_first,
+-    )
+-    return o
++    return out.reshape(B, T, HV, V)
+ 
+ 
+ def _launch_bwd_2d_kernel(kernel, *, nt: int, bh_total: int, kernel_kwargs: dict) -> None:
+--- a/opt/sglang-main/python/sglang/srt/hardware_backend/npu/graph_runner/npu_cudagraph_backend.py
++++ b/opt/sglang-main/python/sglang/srt/hardware_backend/npu/graph_runner/npu_cudagraph_backend.py
+@@ -606,8 +606,8 @@
+         update_future = self._update_executor.submit(
+             graph.update, cpu_update_input=cpu_update_input
+         )
++        update_future.result()
+         graph.replay()
+-        update_future.result()
+ 
+         fence = self._device_module.Event()
+         fence.record()

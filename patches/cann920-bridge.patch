@@ -16,3 +16,17 @@
      bridge = AutoBridge.from_hf_pretrained(checkpoint_path, trust_remote_code=True)
      config = bridge.hf_pretrained.config
      if adapter is None or ADAPTERS.get(config.model_type) is not adapter or not adapter.matches(config):
+--- a/slime_plugins/models/mindspeed_bridge/qwen35_vl.py
++++ b/slime_plugins/models/mindspeed_bridge/qwen35_vl.py
+@@ -139,8 +139,9 @@
+             for layer in model.modules():
+                 if not isinstance(layer, GatedDeltaNet):
+                     continue
+-                if backend == "fla_npu":
+-                    layer.gated_delta_rule = kernel
++                # Bridge 0.5 chooses its own default during layer construction.
++                # Bind the kernel requested by the Slime training script.
++                layer.gated_delta_rule = kernel
+                 if layer.gated_delta_rule is not kernel:
+                     raise RuntimeError(f"MindSpeed-Bridge Qwen3.5-VL did not bind the requested {backend} GDN kernel.")
+                 gdn_layers += 1
