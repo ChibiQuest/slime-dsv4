@@ -25,7 +25,7 @@ docker run --rm --runtime runc --network none \
   slime-local:a5-cann920-reference python3 /verify.py
 ```
 
-9.2.0 配方已完成 44 步构建、十个运行文件和公开 DAPO 校验、主要包版本及 CPU 导入检查。尚未执行新底座的 NPU 算子精度测试和八卡训练，完整结果见 [validation.md](validation.md)。
+9.2.0 配方已完成 44 步构建、十个运行文件和公开 DAPO 校验、主要包版本及 CPU 导入检查。NPU 基础前后向、GDN BF16 小样本前后向 CPU 对照已通过。首次八卡试跑发现并修复 Energon 的缺失依赖，修复后的 100 步训练正在执行，完整结果见 [validation.md](validation.md)。
 
 新配套为 PyTorch 2.13.0、torch-npu 2.13.0、Triton 3.6.0、Triton-Ascend 3.6.0+dev20261105160244、MemFabric 1.5.0.dev20261127。950 算子发行包为 2026.11.0.post18 的 CANN 9.2.0 / Torch 2.13 构建，保持与指定 SGLang 提交匹配。
 

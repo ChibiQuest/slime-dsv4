@@ -42,6 +42,8 @@ with mindspeed_patch_import_guard():
     from mindspeed_bridge.models.qwen_vl.modelling_qwen3_vl.chunk_gated_delta_rule import torch_chunk_gated_delta_rule
 from fla.ops.gated_delta_rule import chunk_gated_delta_rule
 assert chunk_gated_delta_rule.__module__ == "fla.ops.gated_delta_rule.chunk"
+from megatron.energon import WorkerConfig, get_savable_loader, get_train_dataset
+import megatron.bridge.data.vlm_datasets.preloaded_provider
 import deep_ep
 import sgl_kernel_npu
 import torch_memory_saver

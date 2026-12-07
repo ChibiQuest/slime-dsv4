@@ -1,9 +1,11 @@
 absl-py==2.5.1
 accelerate==1.16.0
 addict==2.4.0
+aiobotocore==3.10.0
 aiohappyeyeballs==2.7.1
 aiohttp-cors==0.8.1
 aiohttp==3.14.5
+aioitertools==0.13.0
 aiosignal==1.4.0
 airportsdata==20261126
 annotated-doc==0.0.7
@@ -21,6 +23,8 @@ auto-tune==0.1.0
 av==19.0.2
 blake3==1.0.12
 blobfile==3.0.0
+botocore==1.43.117
+braceexpand==0.1.7
 bracex==3.2.4
 build==1.6.1
 cache-dit==1.3.5
@@ -44,6 +48,7 @@ datasets==5.2.0
 decorator==5.3.1
 decord2==3.4.0
 deep-ep==1.0.0+cann.9.2.0.b237
+deprecation==2.1.0
 diffusers==0.37.0
 dill==0.4.1
 diskcache==5.6.3
@@ -62,6 +67,7 @@ es-transformer==1.0.0
 executing==2.3.0
 fastapi==0.165.2
 filelock==4.2.4
+filetype==1.2.0
 fla-core==0.5.2
 flash-linear-attention==0.5.2
 frozenlist==1.8.0
@@ -102,6 +108,7 @@ ipython==8.37.0
 jedi==0.20.1
 jinja2==3.1.6
 jiter==0.19.0
+jmespath==1.1.0
 jsonschema-specifications==2025.9.1
 jsonschema==4.26.0
 lark==1.3.1
@@ -127,6 +134,7 @@ megatron-core==0.19.2
 megatron-energon==7.3.2
 memfabric-hybrid==1.5.0.dev20261127
 memray==1.21.0
+mfusepy==3.2.0
 mindspeed-bridge==0.5.0
 mindspeed-ops==0.1.0
 mindspeed==0.18.0
@@ -187,6 +195,7 @@ pexpect==4.9.0
 pillow==11.3.0
 pip==26.3
 platformdirs==4.14.9
+prettytable==3.19.0
 proglog==0.1.12
 prometheus-client==0.26.0
 prompt-toolkit==3.0.53
@@ -220,13 +229,14 @@ pylatexenc==2.11
 pyproject-hooks==1.3.3
 pypto==0.3.0
 pyqwest==0.15.0
-python-dateutil==4.0.0
+python-dateutil==2.9.0.post0
 python-discovery==1.9.10
 python-dotenv==1.2.4
 python-multipart==0.0.34
 pyyaml==6.0.1
 pyzmq==27.3.0
 qwen-vl-utils==0.0.14
+rapidyaml==0.15.2
 ray==2.60.1
 referencing==0.37.0
 regex==2026.12.6
@@ -234,6 +244,7 @@ remote-pdb==2.1.0
 requests==2.34.2
 rich==15.0.0
 rpds-py==2026.9.1
+s3fs==2026.9.0
 safetensors==0.8.0
 schedule-search==0.0.1
 scikit-image==0.25.2
@@ -283,18 +294,20 @@ typer==0.29.3
 types-requests==2.33.0.20261030
 typing-extensions==4.16.0
 typing-inspection==0.4.5
-tzdata==2026.6
+tzdata==2025.3
 urllib3==2.8.0
 uvicorn==0.55.0
 uvloop==0.23.0
 virtualenv==21.16.0
 wandb==0.31.3
-wcmatch==11.2
+wcmatch==10.2.1
 wcwidth==0.9.6
+webdataset==1.0.2
 werkzeug==3.1.9
 wheel==0.45.1
 wrapt==2.5.2
 xatlas==0.0.11
+xattr==1.3.1
 xgrammar==0.2.9
 xxhash==4.1.0
 yarl==1.25.1

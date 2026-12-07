@@ -64,4 +64,4 @@ grep -E '^(Version|package_version)=' /usr/local/Ascend/{driver,firmware}/versio
 
 CANN 9.2.0 配方的 44 步构建已完成，十个关键运行文件和 DAPO 数据 SHA-256 校验通过。26 个主要包版本、Slime / Bridge / FLA 导入、DeepEP / 950 算子库 / Torch Memory Saver / Triton Ascend 后端加载均通过。基于本轮镜像更新了 Python、Ubuntu 和 CANN 实装清单。
 
-当前 184 的 8 张卡均有其他任务占用，未执行新底座的 NPU 算子精度测试或八卡训练。无设备容器中的训练 CLI 被 Slime 的 NPU 可用性检查拦住，不能据此认定训练启动通过。构建过程及验证边界见 [验证记录](online/validation.md)。
+释放设备后，NPU 基础前后向和 GDN BF16 小样本的前后向 CPU 对照均通过。首次八卡训练在 Bridge 数据模块导入处发现 Energon 依赖缺失，现已按旧版完成 100 步的环境补齐固定版本，并扩展 verify.py 的深层导入检查。修复后的八卡 100 步训练已重新启动，尚未完成训练验收；构建过程及验证边界见 [验证记录](online/validation.md)。
