@@ -31,4 +31,8 @@ docker run --rm --runtime runc --network none \
   slime-local:a5-online-reference python3 /verify.py
 ```
 
-2026-12-07 的验证中，固定提交检出、公开发行包来源核验、七份补丁重放、九个运行文件与历史镜像逐字节对照及历史依赖下的 CPU 导入检查均通过。从 CANN 开始的无缓存联网构建仍在验证，不能据此认定完整联网镜像已构建通过。此次构建使用已核验 config ID 的本地 CANN 缓存，184 的 Docker daemon 按摘要拉取 Quay 时超时。新的八卡训练尚未执行。
+2026-12-07 的验证已通过固定提交检出、公开发行包下载校验、七份补丁重放及九个运行文件与历史镜像逐字节对照。从 CANN 开始的基础训练环境、主线 SGLang 和新版 Bridge 使用无缓存联网构建完成；随后在其上验证最终的公开 DAPO 下载、运行文件校验和 Megatron 版本元数据修正。最终新镜像通过 `verify.py` 的全部关键版本、CANN/OPP/ATB 和 CPU 导入检查。[完整验证记录](validation.md)
+
+Git 源码安装的 Megatron-Core 默认会在版本后附加本地补丁提交号。联网配方在首次生成安装元数据之前设置上游支持的 `NO_VCS_VERSION=1`，使版本固定为历史归档安装的 `0.19.2`，源码提交仍由下载脚本核验。
+
+此次构建使用已核验 config ID 的本地 CANN 缓存，184 的 Docker daemon 按摘要拉取 Quay 时超时，尚未验证从空 Docker 镜像库拉取基础镜像。新的八卡训练尚未执行。

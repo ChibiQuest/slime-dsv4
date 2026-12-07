@@ -11,6 +11,8 @@ RUN test "$(uname -m)" = aarch64 && python3 -c 'import sys; assert sys.version_i
 
 COPY online/constraints.txt /opt/slime-a5-build/constraints.txt
 ENV PIP_CONSTRAINT=/opt/slime-a5-build/constraints.txt
+# Match the historical archive's version before any Megatron metadata is generated.
+ENV NO_VCS_VERSION=1
 RUN python3 -m pip install --upgrade pip 'setuptools==80.10.2' 'wheel==0.45.1' packaging && \
     python3 -m pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu && \
     python3 -m pip install torch-npu==2.10.0.post6 pybind11==3.0.3
