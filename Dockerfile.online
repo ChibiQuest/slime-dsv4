@@ -109,3 +109,21 @@ RUN patch --batch --forward --fuzz=0 -p1 -d / -i /opt/slime-a5-build/patches/can
 ENV SGLANG_NPU_DISABLE_ACL_FORMAT_WEIGHT=1
 
 COPY verify.py online/check-gdn.py /opt/slime-a5-build/
+
+# Match the verified A5 AscendC runtime; download packages, never training data.
+ARG FLA_NPU_WHEEL_URL=https://github.com/flashserve/flash-linear-attention-npu/releases/download/v26.10.0-release/flash_linear_attention_npu_a5-26.10.0-py3-none-manylinux_2_34_aarch64.whl
+ARG EXPECTTEST_WHEEL_URL=https://files.pythonhosted.org/packages/27/fb/deeefea1ea549273817ca7bed3db2f39cc238a75a745a20e3651619f7335/expecttest-0.3.0-py3-none-any.whl
+RUN set -eu; \
+    curl -fLsS --retry 3 "$FLA_NPU_WHEEL_URL" -o /tmp/flash_linear_attention_npu_a5-26.10.0-py3-none-manylinux_2_34_aarch64.whl; \
+    curl -fLsS --retry 3 "$EXPECTTEST_WHEEL_URL" -o /tmp/expecttest-0.3.0-py3-none-any.whl; \
+    echo 'c31cb92b285e4fe2c5f83697bbfcf2ab937f735c2506f65d76b109d39cc50213  /tmp/flash_linear_attention_npu_a5-26.10.0-py3-none-manylinux_2_34_aarch64.whl' | sha256sum -c -; \
+    echo '60f88103086e1754240b42175f622be83b6ffeac419434691ee5a5be819d0544  /tmp/expecttest-0.3.0-py3-none-any.whl' | sha256sum -c -; \
+    python3 -m pip install --no-deps /tmp/flash_linear_attention_npu_a5-26.10.0-py3-none-manylinux_2_34_aarch64.whl /tmp/expecttest-0.3.0-py3-none-any.whl; \
+    rm /tmp/flash_linear_attention_npu_a5-26.10.0-py3-none-manylinux_2_34_aarch64.whl /tmp/expecttest-0.3.0-py3-none-any.whl
+ENV ASCEND_CUSTOM_OPP_PATH=/usr/local/python3.12.15/lib/python3.12/site-packages/fla_npu/opp/vendors/fla_npu_transformer:/usr/local/python3.12.15/lib/python3.12/site-packages/fla_npu/opp:${ASCEND_CUSTOM_OPP_PATH}
+COPY online/ascendc-runtime.sha256 online/check-ascendc-install.py /opt/slime-a5-build/
+RUN patch --batch --forward --fuzz=0 -p1 -d / -i /opt/slime-a5-build/patches/cann920-ascendc.patch && \
+    patch --binary --batch --forward --fuzz=0 -p1 -d / -i /opt/slime-a5-build/patches/cann920-ascendc-kkt.patch && \
+    sha256sum -c /opt/slime-a5-build/runtime.sha256 && \
+    sha256sum -c /opt/slime-a5-build/ascendc-runtime.sha256
+LABEL org.opencontainers.image.version="a5-cann920-ascendc-r5"

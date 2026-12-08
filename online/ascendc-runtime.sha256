@@ -1,0 +1,2 @@
+6b5eef71af4464239ec8662102ad2caf6eef38700bcba2cc499e32b1b148891c  /opt/grpo/slime/slime_plugins/models/mindspeed_bridge/qwen35_vl.py
+ee0b1ada7c3c75c9bf2aa8aa710aa970f05153d299f4de125ebee6ed358b2983  /workspace/bridge-upgrade/MindSpeed-Ops/mindspeed_ops/arch35/triton/gdn/chunk_scaled_dot_kkt.py

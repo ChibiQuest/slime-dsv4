@@ -18,6 +18,7 @@ assert (root / "opp/built-in").is_dir()
 assert "9.2.0.B120" in Path("/usr/local/Ascend/nnal/atb/latest/version.info").read_text()
 
 versions = {
+    "flash-linear-attention-npu-a5": "26.10.0", "expecttest": "0.3.0",
     "torch": "2.13.0+cpu", "torch-npu": "2.13.0", "torchvision": "0.28.0+cpu",
     "triton": "3.6.0", "triton-ascend": "3.6.0+dev20261105160244",
     "flash-linear-attention": "0.5.2", "fla-core": "0.5.2",
@@ -71,3 +72,8 @@ if args.npu:
     (x * x).sum().backward()
     assert x.grad.cpu().tolist() == [2., 4., 6.]
     print("NPU forward/backward: OK")
+
+import runpy
+runpy.run_path("/opt/slime-a5-build/check-ascendc-install.py", run_name="__main__")
+import subprocess
+subprocess.run(["sha256sum","-c","/opt/slime-a5-build/ascendc-runtime.sha256"],check=True)

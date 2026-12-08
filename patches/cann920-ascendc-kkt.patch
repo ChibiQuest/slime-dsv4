@@ -1,0 +1,11 @@
+--- a/workspace/bridge-upgrade/MindSpeed-Ops/mindspeed_ops/arch35/triton/gdn/chunk_scaled_dot_kkt.py
++++ b/workspace/bridge-upgrade/MindSpeed-Ops/mindspeed_ops/arch35/triton/gdn/chunk_scaled_dot_kkt.py
+@@ -102,7 +102,7 @@
+                 (0,),
+             )
+             b_g = tl.load(p_g, boundary_check=(0,))
+-            b_A *= (b_b * tl.exp(b_g))[:, None] * tl.exp(-b_g)[None, :]
++            b_A *= b_b[:, None] * tl.exp(tl.where(o_t[:, None] > o_t[None, :], b_g[:, None] - b_g[None, :], 0.0))
+         else:
+             b_A *= b_b[:, None]
+ 

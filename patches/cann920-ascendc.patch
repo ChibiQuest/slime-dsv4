@@ -1,0 +1,16 @@
+--- a/opt/grpo/slime/slime_plugins/models/mindspeed_bridge/qwen35_vl.py
++++ b/opt/grpo/slime/slime_plugins/models/mindspeed_bridge/qwen35_vl.py
+@@ -123,7 +123,12 @@
+         provider.language_max_sequence_length = args.max_position_embeddings
+         packed_training = not args.debug_train_only or args.num_rollout != 0
+         backend = args.qwen_gdn_backend
+-        kernel = get_chunk_gated_delta_rule(backend)
++        from mindspeed_bridge.models.qwen_vl.modelling_qwen3_vl.flash_gated_delta_rule import flash_gated_delta_rule
++        provider.use_ascend_gdn = True
++        provider.use_triton_gdn = False
++        kernel = flash_gated_delta_rule
++        backend = "ascendc"
++        logger.warning("ASCENDC_GDN_ENABLED: use_ascend_gdn=True use_triton_gdn=False kernel=%s", kernel.__module__)
+ 
+         # The provider import patches GDN initialization, including the default
+         # kernel. Restore Megatron's constructor before selecting the Slime backend.

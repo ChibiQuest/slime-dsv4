@@ -5,7 +5,8 @@ import torch
 import torch.nn.functional as F
 import torch_npu  # noqa: F401
 
-from fla.ops.gated_delta_rule import chunk_gated_delta_rule
+import megatron_adaptor
+from mindspeed_bridge.models.qwen_vl.modelling_qwen3_vl.flash_gated_delta_rule import flash_gated_delta_rule as chunk_gated_delta_rule
 from fla.ops.gated_delta_rule.naive import naive_recurrent_gated_delta_rule
 
 torch.set_num_threads(2)
@@ -15,9 +16,11 @@ q = F.normalize(torch.randn(shape), dim=-1).to(torch.bfloat16)
 k = F.normalize(torch.randn(shape), dim=-1).to(torch.bfloat16)
 v = torch.randn(shape).to(torch.bfloat16)
 g = -F.softplus(torch.randn(shape[:-1])) / 8
+# Exercise the exp(-cumulative_gate) overflow corner that broke real training.
+g[:, :, 0] = -8.0
 beta = torch.randn(shape[:-1]).sigmoid()
-cpu = [x.detach().requires_grad_() for x in (q, k, v, g, beta)]
-npu = [x.detach().to("npu:0").requires_grad_() for x in cpu]
+cpu = [x.detach().float().requires_grad_() for x in (q, k, v, g, beta)]
+npu = [x.detach().to("npu:0").requires_grad_() for x in (q, k, v, g, beta)]
 dy = torch.randn(shape)
 
 expected, expected_state = naive_recurrent_gated_delta_rule(
